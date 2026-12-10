@@ -24,11 +24,14 @@ class FirebaseStore {
     const app = fb.initializeApp(firebaseConfig);
     this.auth = fb.getAuth(app);
     try {
+      // W aplikacji Android strumień WebChannel potrafi „zasnąć” – long polling dostarcza zmiany od razu.
+      const nativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+      const net = nativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true };
       this.db = fb.initializeFirestore(app, {
-        localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() })
+        localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }), ...net
       });
     } catch (e) {
-      this.db = fb.initializeFirestore(app, {});
+      this.db = fb.initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
     }
     this.uid = await new Promise((resolve, reject) => {
       const off = fb.onAuthStateChanged(this.auth, (u) => {

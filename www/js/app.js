@@ -773,8 +773,8 @@ function xferCard(x, unit, i) {
     <div class="xf-who"><span class="xf-p">${avatar(x.from, 'sm')}<b>${esc(mNameFull(x.from))}${meTag(x.from)}</b></span><span class="xf-to">${svg('<path d="M5 12h13M13 6l6 6-6 6"/>', 16, 2.6)}</span><span class="xf-p">${avatar(x.to, 'sm')}<b>${esc(mNameFull(x.to))}${meTag(x.to)}</b></span></div>
     <div class="xf-line">
       <span class="xf-amt">${money(x.amount, unit)}${sub ? `<small>${sub}</small>` : ''}</span>
-      <button class="xf-copy" data-act="copy-amt" data-v="${esc(fmt(x.amount))}" aria-label="Kopiuj kwotę">${svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 18)}</button>
-      ${isOpen() ? `<button class="xf-ok2" data-act="mark-paid" data-from="${x.from}" data-to="${x.to}" data-amt="${x.amount}" data-cur="${unit}">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16, 3)} Oddane</button>` : ''}
+      <span class="xf-btns"><button class="xf-copy" data-act="copy-amt" data-v="${esc(fmt(x.amount))}" aria-label="Kopiuj kwotę">${svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 18)}</button>
+      ${isOpen() ? `<button class="xf-ok2" data-act="mark-paid" data-from="${x.from}" data-to="${x.to}" data-amt="${x.amount}" data-cur="${unit}">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16, 3)} Oddane</button>` : ''}</span>
     </div>
   </section>`;
 }
@@ -791,7 +791,7 @@ function balCard(m, lines, paid, share, totalPLN) {
       ${lines.map((l) => row(l.cur === 'PLN' ? 'w złotówkach' : 'w ' + (l.cur === 'EUR' ? 'euro' : esc(l.cur)), l.v, l.cur)).join('')}
       ${totalPLN != null ? row('razem w zł', totalPLN, 'PLN', 'sum') : ''}
     </div>
-    <div class="bc-foot">Zapłacili <b>${money(paid, 'PLN')}</b> · udział <b>${money(share, 'PLN')}</b></div>
+    <div class="bc-foot"><span><small>Zapłacili</small><b>${money(paid, 'PLN')}</b></span><span><small>Udział w kosztach</small><b>${money(share, 'PLN')}</b></span></div>
   </div>`;
 }
 function viewSettle() {
@@ -1899,3 +1899,18 @@ async function checkUpdate(force = false) {
 }
 checkUpdate();
 onResume(() => checkUpdate());
+/* Po powrocie do aplikacji odnów nasłuch – zmiany innych osób pojawiają się od razu. */
+let lastRewatch = 0;
+function rewatch() {
+  const c = S.watching;
+  if (!c || Date.now() - lastRewatch < 1500) return;
+  lastRewatch = Date.now();
+  const keepTrip = S.trip, keepExp = S.expenses;
+  S.unsub.forEach((f) => { try { f(); } catch (e) {} });
+  S.unsub = [];
+  watch(c);
+  if (keepTrip) { S.trip = keepTrip; S.expenses = keepExp; S.loading = false; }
+}
+onResume(rewatch);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rewatch(); });
+window.addEventListener('online', rewatch);

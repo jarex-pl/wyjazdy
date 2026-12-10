@@ -921,3 +921,14 @@ body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 
 .tc-more { top: 8px; right: 8px; width: 40px; height: 40px; border-radius: 20px; background: rgba(10,12,16,.6); color: #fff; z-index: 3; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .tc-name .lead { display: none; }
 .setrow .grow .sub { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+
+/* rozliczenie: kwota i przyciski zawsze się mieszczą (także przy dużej czcionce) */
+.xf-line { flex-wrap: wrap; row-gap: 8px; }
+.xfer .xf-line .xf-amt { flex: 1 1 140px; }
+.xf-line .xf-btns { display: flex; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.xf-ok2 { padding: 0 12px; }
+.bc-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; }
+.bc-foot > span { display: flex; flex-direction: column; min-width: 0; }
+.bc-foot small { font-size: 11.5px; color: var(--muted); }
+.bc-foot b { font-size: 14px; }
+.xf-who .av { color: #fff !important; opacity: 1 !important; }

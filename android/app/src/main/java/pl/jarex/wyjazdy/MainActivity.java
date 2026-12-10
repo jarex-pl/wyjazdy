@@ -12,6 +12,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WidgetBridge.class);
         rememberWidgetAction(getIntent());
         super.onCreate(savedInstanceState);
+        // Tekst w aplikacji w tej samej wielkości co w przeglądarce (bez systemowego powiększenia czcionki),
+        // żeby kwoty i przyciski mieściły się w jednej linii.
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().getSettings().setTextZoom(100);
+            }
+        } catch (Exception e) { /* pomiń */ }
     }
 
     @Override
