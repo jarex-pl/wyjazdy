@@ -162,6 +162,17 @@ public class WidgetBridge extends Plugin {
         call.resolve(ret);
     }
 
+    /** Poziom kodu natywnego tej instalacji APK. Podbij, gdy zmienia się coś w android/ –
+     *  wtedy aktualizacja „bez reinstalacji” poprosi o nowy APK. */
+    static final int NATIVE_LEVEL = 3;
+
+    @PluginMethod
+    public void nativeLevel(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("level", NATIVE_LEVEL);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void consumeAction(PluginCall call) {
         JSObject ret = new JSObject();

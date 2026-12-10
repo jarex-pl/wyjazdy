@@ -366,13 +366,16 @@ function tripCard(h, i) {
   return `
   <div class="tcard" style="animation-delay:${Math.min(i, 6) * 60}ms">
     <a class="tc-link" href="#/t/${esc(h.code)}">
-      ${photoBox('hist:' + h.code, h.country, 'tc-ph')}</div>
+      ${photoBox('hist:' + h.code, h.country, 'tc-ph')}<div class="tc-shade"></div>
+        ${h.code === leadCode() ? '<span class="tc-lead">★ Wiodący</span>' : ''}
+        <span class="tc-pill">${statusPill(h)}</span>
+      </div>
       <span class="tc-body">
-        <span class="tc-name">${flagImg(h.country)}<b>${esc(h.title)}</b>${h.code === leadCode() ? '<i class="lead" title="Wiodący">★</i>' : ''}</span>
-        ${meta[0] ? `<span class="tc-meta">${ico.cal}${esc(meta[0])}</span>` : ''}
-        ${meta[1] ? `<span class="tc-meta">${ico.users}${esc(meta[1])}</span>` : ''}
-        <b class="tc-amt">${h.total != null ? fmt(h.total) + ' zł' : '—'}</b>
-        ${statusPill(h)}
+        <span class="tc-name">${flagImg(h.country)}<b>${esc(h.title)}</b></span>
+        <span class="tc-row">
+          <span class="tc-meta">${meta.length ? `${ico.cal}${esc(meta.join(' · '))}` : ''}</span>
+          <b class="tc-amt">${h.total != null ? fmt(h.total) + NB + 'zł' : '—'}</b>
+        </span>
       </span>
     </a>
     <button class="tc-more" data-act="trip-menu" data-code="${esc(h.code)}" aria-label="Opcje wyjazdu ${esc(h.title)}">${ico.dots}</button>
@@ -390,7 +393,8 @@ function viewHome() {
   <main class="page home nav-pad">
     <header class="topbar hhead"><span class="brand">${globeLogo(38)}<b>Wyjazdy</b></span><span class="grow"></span>
       <a class="ibtn" href="#/new" aria-label="Nowy wyjazd">${ico.plus}</a></header>
-    ${upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Pobierz i zainstaluj na starej.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>` : ''}
+    ${S.updateReady ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(S.updateReady.v)} gotowa</b><br>Włączy się sama przy następnym otwarciu.</span><button class="btn primary sm" data-act="apply-update">Uruchom teraz</button></div>`
+      : upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Ta zmienia widżety – pobierz i zainstaluj na starej.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>` : ''}
     ${store.mode === 'demo' ? `<div class="banner warn">Tryb demo – dane tylko na tym urządzeniu.</div>` : ''}
     <section class="feat">
       <a class="feat-top" href="#/t/${esc(cur.code)}">
@@ -411,7 +415,7 @@ function viewHome() {
     <div class="sec-title">Moje wyjazdy <span class="muted small">${hist.length}</span></div>
     <div class="seg" role="group" aria-label="Filtr wyjazdów">${tab('all', 'Wszystkie')}${tab('open', 'W trakcie')}${tab('closed', 'Rozliczone')}</div>
     <div class="tcards">${list.length ? list.map(tripCard).join('') : '<div class="empty">Brak wyjazdów w tej grupie.</div>'}</div>
-    <p class="hint">Stuknij „⋯” przy wyjeździe, żeby go usunąć</p>
+    <p class="hint">„⋯” na zdjęciu: wiodący wyjazd albo usuwanie</p>
     <a class="btn outline" href="#/new">${ico.plus} Nowy wyjazd</a>
     <section class="card">
       <label class="field-label" for="join-code" style="margin:0">Dołącz do wyjazdu znajomego</label>
@@ -956,6 +960,7 @@ function viewSettings() {
     <div class="label">Aplikacja</div>
     <div class="list">
       <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
+      ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">Nowe wersje instalują się same, bez ponownej instalacji</span></span>${ico.chev}</button>` : ''}
       ${isNative ? `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Pobierz najnowszą wersję</span>${ico.chev}</a>` : `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Aplikacja na Androida (APK)</span>${ico.chev}</a>`}
     </div>
   </main>${navbar('settings')}`;
@@ -1561,6 +1566,8 @@ const actions = {
     else copyText(text + '\n' + url, 'Skopiowano zaproszenie');
   },
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
+  'apply-update': async () => { const U = UPD(); if (U && S.updateReady) { toast('Uruchamiam nową wersję…'); try { await U.set({ id: S.updateReady.id }); } catch (e) { fail(e); } } },
+  'check-update': () => checkUpdate(true),
   'share-url': async (el) => {
     const url = el.dataset.url, title = el.dataset.title;
     if (navigator.share) { try { await navigator.share({ title, text: title, url }); } catch (e) {} }
@@ -1843,13 +1850,52 @@ onBackButton(() => {
   if (r.name !== 'home') { go('#/'); return; }
   exitApp();
 });
-async function checkUpdate() {
-  if (!isNative || !APP_BUILD) return;
-  let tag = ls.get('updTag', null);
-  if (Date.now() - ls.get('updCheck', 0) > 6 * 3600e3) {
-    try { const r = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`); if (r.ok) { tag = (await r.json()).tag_name; ls.set('updTag', tag); ls.set('updCheck', Date.now()); } } catch (e) {}
-  }
-  const n = Number(String(tag || '').split('.').pop());
-  if (n > APP_BUILD) { S.update = String(tag).replace(/^v/, ''); scheduleRender(); }
+/* Aktualizacje: nowa wersja ekranu pobiera się sama w tle (web.zip z GitHub Releases)
+   i uruchamia przy następnym otwarciu – bez reinstalacji. Nowy APK jest potrzebny
+   tylko wtedy, gdy zmienił się kod natywny (widżety itp.). */
+const UPD = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater) || null;
+async function nativeLevel() {
+  const W = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Widget;
+  try { return W && W.nativeLevel ? Number((await W.nativeLevel()).level) || 0 : 0; } catch (e) { return 0; }
+}
+let updBusy = false;
+async function checkUpdate(force = false) {
+  if (!isNative || !APP_BUILD || updBusy) return;
+  updBusy = true;
+  try {
+    const U = UPD();
+    if (U) { try { await U.notifyAppReady(); } catch (e) {} }
+    let rel = ls.get('updRel', null);
+    if (force || !rel || Date.now() - ls.get('updCheck', 0) > 2 * 3600e3) {
+      try {
+        const r = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          const zip = (j.assets || []).find((x) => x.name === 'web.zip');
+          rel = { tag: j.tag_name, body: j.body || '', zip: zip ? zip.browser_download_url : '' };
+          ls.set('updRel', rel); ls.set('updCheck', Date.now());
+        }
+      } catch (e) {}
+    }
+    if (!rel) { if (force) toast('Brak połączenia – spróbuj później'); return; }
+    const n = Number(String(rel.tag || '').split('.').pop());
+    if (!(n > APP_BUILD)) { if (force) toast(`Masz najnowszą wersję 1.${APP_BUILD}`); return; }
+    const need = Number((String(rel.body).match(/native:(\d+)/) || [])[1] || 0);
+    const have = await nativeLevel();
+    if (U && rel.zip && need && have >= need) {
+      let b = null;
+      try { const l = await U.list(); b = (l.bundles || []).find((x) => x.version === String(n) && x.status !== 'error'); } catch (e) {}
+      if (!b) { if (force) toast('Pobieram nową wersję…'); b = await U.download({ url: rel.zip, version: String(n) }); }
+      await U.next({ id: b.id });
+      S.updateReady = { v: '1.' + n, id: b.id }; S.update = null;
+    } else {
+      S.update = String(rel.tag).replace(/^v/, '');
+    }
+    scheduleRender();
+  } catch (e) {
+    console.error(e);
+    if (force) toast('Nie udało się pobrać aktualizacji');
+  } finally { updBusy = false; }
 }
 checkUpdate();
+onResume(() => checkUpdate());

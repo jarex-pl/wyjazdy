@@ -6,6 +6,20 @@
     "backgroundColor": "#0F1115"
   },
   "plugins": {
-    "SystemBars": { "insetsHandling": "css", "style": "DEFAULT" }
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DEFAULT"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "channelUrl": "",
+      "updateUrl": "",
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 15000,
+      "autoDeleteFailed": true,
+      "autoDeletePrevious": true,
+      "directUpdate": false
+    }
   }
 }

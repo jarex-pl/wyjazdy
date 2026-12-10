@@ -27,6 +27,14 @@ jobs:
           echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           echo "export const APP_BUILD = ${{ github.run_number }};" > www/js/version.js
 
+      - name: Paczka aktualizacji bez reinstalacji (web.zip)
+        run: |
+          NL=$(grep -oP 'NATIVE_LEVEL = \K[0-9]+' android/app/src/main/java/pl/jarex/wyjazdy/WidgetBridge.java)
+          echo "NATIVE_LEVEL=$NL" >> "$GITHUB_ENV"
+          echo "export const NATIVE_LEVEL = $NL;" >> www/js/version.js
+          (cd www && zip -qr ../web.zip .)
+          ls -la web.zip
+
       - name: Kopiuj aplikację do projektu Android
         run: npx cap sync android
 
@@ -61,4 +69,8 @@ jobs:
           body: |
             Pobierz **Wyjazdy.apk** na telefonie z Androidem i zainstaluj.
             Stały link do najnowszej wersji: https://github.com/${{ github.repository }}/releases/latest/download/Wyjazdy.apk
-          files: Wyjazdy.apk
+            Zainstalowana aplikacja zaktualizuje się sama (bez reinstalacji), jeśli nie zmienił się kod natywny.
+            <!-- native:${{ env.NATIVE_LEVEL }} -->
+          files: |
+            Wyjazdy.apk
+            web.zip

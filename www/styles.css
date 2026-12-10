@@ -902,3 +902,22 @@ body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 
 .catgrid .ci { width: 46px; height: 46px; border-radius: 15px; }
 .picker h3 + .catgrid { max-height: 62vh; overflow-y: auto; }
 .catgrid .ci { background-image: radial-gradient(120% 90% at 28% 18%, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 42%), linear-gradient(165deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,0) 45%, rgba(0,0,0,.28) 100%) !important; }
+
+/* karta wyjazdu: zdjęcie u góry, pełna nazwa pod spodem */
+.tcard { border-radius: 20px; }
+.tc-link { flex-direction: column; min-height: 0; }
+.tc-ph { width: 100%; height: 128px; flex: none; }
+.tc-ph .tc-shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.35) 0%, rgba(0,0,0,0) 40%, rgba(0,0,0,.35) 100%); }
+.tc-lead { position: absolute; z-index: 2; left: 12px; top: 12px; font-size: 12px; font-weight: 800; color: #1F1300; background: #FBBF24; padding: 4px 10px; border-radius: 999px; box-shadow: 0 4px 10px rgba(0,0,0,.3); }
+.tc-pill { position: absolute; z-index: 2; left: 12px; bottom: 10px; }
+.tc-pill .pill { background: rgba(10,12,16,.72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.tc-body { padding: 12px 14px 14px; gap: 6px; }
+.tc-name { align-items: flex-start; gap: 10px; }
+.tc-name .flag { margin-top: 3px; flex: none; }
+.tc-name b { font-size: 18px; line-height: 1.25; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.tc-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tc-row .tc-meta { flex: 1 1 auto; }
+.tc-row .tc-amt { margin: 0; font-size: 19px; white-space: nowrap; }
+.tc-more { top: 8px; right: 8px; width: 40px; height: 40px; border-radius: 20px; background: rgba(10,12,16,.6); color: #fff; z-index: 3; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.tc-name .lead { display: none; }
+.setrow .grow .sub { display: block; font-size: 12.5px; color: var(--muted); font-weight: 400; margin-top: 2px; }
