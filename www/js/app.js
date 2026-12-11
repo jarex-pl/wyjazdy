@@ -1,7 +1,7 @@
 import { createStore, newId } from './store.js';
 import { computeBalances, settle, toPLN, round2, totalWeight, memberWeight } from './calc.js';
 import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor } from './data.js';
-import { isNative, updateWidget, consumeWidgetAction, onBackButton, onResume, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
+import { isNative, updateWidget, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
 import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
 import { artSvg, tripPhoto, findPhoto, creditHtml, fileToCoverData } from './cover.js';
@@ -1911,6 +1911,14 @@ function rewatch() {
   watch(c);
   if (keepTrip) { S.trip = keepTrip; S.expenses = keepExp; S.loading = false; }
 }
+/* Oszczędzanie baterii: gdy aplikacja jest w tle, rozłącz nasłuch zmian (zero połączeń z serwerem).
+   Po powrocie nasłuch wraca i dane odświeżają się od razu. */
+function sleepListeners() {
+  if (!S.watching || !S.unsub.length) return;
+  S.unsub.forEach((f) => { try { f(); } catch (e) {} });
+  S.unsub = [];
+  lastRewatch = 0;
+}
+onPause(sleepListeners);
 onResume(rewatch);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rewatch(); });
-window.addEventListener('online', rewatch);
+window.addEventListener('online', () => { if (!document.hidden) rewatch(); });

@@ -46,6 +46,11 @@ export function onResume(fn) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) fn(); });
 }
 
+export function onPause(fn) {
+  if (isNative) App.addListener('pause', fn);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) fn(); });
+}
+
 export function exitApp() {
   if (isNative) App.exitApp();
 }
