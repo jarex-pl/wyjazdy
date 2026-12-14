@@ -99,5 +99,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: www
+      # GitHub czasem nie widzi jeszcze paczki strony – wtedy chwila przerwy i druga próba.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Przerwa przed ponowną próbą
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
