@@ -117,7 +117,7 @@ const isAdmin = () => !!(S.trip && (S.trip.admins || []).includes(S.uid));
 const isOpen = () => !!(S.trip && S.trip.status !== 'closed');
 const meId = () => (S.trip ? ls.get('me:' + S.trip.id, null) : null);
 const member = (id) => (S.trip?.members || []).find((m) => m.id === id);
-const mName = (id) => (id === meId() ? 'Ty' : member(id)?.name || '?');
+const mName = (id) => member(id)?.name || '?'; // zawsze imiona (czytelniej niż „Ty”)
 const mNameFull = (id) => member(id)?.name || '?';
 const foreign = () => S.trip?.currency || 'EUR';
 const HUES = { food: '#F97316', coffee: '#D97706', cart: '#8B5CF6', fuel: '#EF4444', bed: '#3B82F6', ticket: '#EC4899', star: '#CA8A04', plane: '#0EA5E9', bus: '#14B8A6', car: '#6366F1', parking: '#0D9488', other: '#64748B', loan: '#F59E0B', transfer: '#16A34A' };
@@ -662,7 +662,7 @@ function viewQuick() {
       <button class="${q.currency === foreign() ? 'on' : ''}" data-act="qcur" data-v="${esc(foreign())}">${esc(sym(foreign()))}&nbsp; ${esc(foreign() === 'EUR' ? 'Euro' : foreign())}</button>
       <button class="${q.currency === 'PLN' ? 'on' : ''}" data-act="qcur" data-v="PLN">zł&nbsp; Złotówki</button></div>` : ''}
     <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="c" id="q-conv">${qConv(q)}</div></div>
-    <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.id === me ? 'Ty' : m.name)}</span></button>`).join('')}</div>
+    <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('')}</div>
     <div class="keypad q">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map((x) => `<button data-act="qkey" data-k="${x}">${x}</button>`).join('')}<button data-act="qkey" data-k="del" aria-label="Usuń cyfrę">${ico.bksp}</button></div>
     <div class="qcats">${quickTiles(t).map((c) => { const k = iconKey({ category: c }); return `<button class="qcat" data-act="qcat" data-v="${esc(c)}" style="--h:${hue(k)}">${iconSvg(k, 24, 'currentColor')}<span>${esc(c)}</span></button>`; }).join('')}
       <button class="qcat" data-act="qmore" style="--h:${hue('other')}">${ico.dots}<span>Więcej…</span></button></div>
@@ -762,7 +762,7 @@ function groupByDay(list) {
 function expenseSub(e) {
   const type = e.type || 'shared';
   if (type === 'loan') return `Pożyczka: ${esc(mName(e.payer))} → ${esc(mName(e.recipient))}`;
-  if (type === 'transfer') return `${esc(mName(e.payer))} oddał(a) → ${esc(mName(e.recipient))}`;
+  if (type === 'transfer') return `${esc(mName(e.payer))} ${memberWeight(member(e.payer)) > 1 ? 'oddali' : 'oddał(a)'} → ${esc(mName(e.recipient))}`;
   if (e.shares) return `${esc(mName(e.payer))} · indywidualnie`;
   const all = (S.trip.members || []).length;
   const n = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong.length : all;
@@ -1288,7 +1288,7 @@ function renderAdd() {
       <input id="add-desc" class="input" placeholder="${a.split === 'transfer' ? 'Opis (opcjonalnie)' : 'Opis, np. kolacja w trattorii'}" value="${esc(a.desc)}" data-change="add-desc" list="add-sugg" enterkeyhint="done" autocomplete="off">
       <datalist id="add-sugg">${Array.from(new Set(S.expenses.map((e) => e.desc).filter(Boolean))).slice(0, 40).map((d) => `<option value="${esc(d)}">`).join('')}</datalist>
       <div class="flabel">${a.split === 'transfer' ? 'Kto oddał?' : 'Kto zapłacił?'}</div>
-      <div class="payers">${t.members.map((m) => `<button class="payer ${a.payer === m.id ? 'on' : ''}" data-act="add-payer" data-id="${m.id}">${avatar(m.id, 'sm')}<span>${esc(m.id === me ? 'Ty' : m.name)}</span></button>`).join('')}</div>
+      <div class="payers">${t.members.map((m) => `<button class="payer ${a.payer === m.id ? 'on' : ''}" data-act="add-payer" data-id="${m.id}">${avatar(m.id, 'sm')}<span>${esc(m.name)}</span></button>`).join('')}</div>
       <button class="splitline" data-act="pick" data-v="split"><span class="k">Podział</span><b>${esc(splitLabel())}</b><span class="more">Zmień</span></button>
       ${a.mode === 'edit' ? `<button class="btn danger sm del-exp" data-act="add-delete">${ico.trash} Usuń ten wydatek</button>` : ''}
     </div>
