@@ -268,6 +268,16 @@ function render() {
   if (S.msheet) renderMemberSheet();
   if (S.trip) scheduleWidget();
   hydratePhotos();
+  renderUpdBar();
+}
+function renderUpdBar() {
+  let bar = document.getElementById('updbar');
+  const show = (S.updateReady || S.update) && S.route.name !== 'home' && !S.updDismissed;
+  if (!show) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'updbar'; document.body.appendChild(bar); }
+  bar.innerHTML = S.updateReady
+    ? `<span class="grow"><b>Nowa wersja ${esc(S.updateReady.v)} gotowa</b></span><button class="btn primary sm" data-act="apply-update">Uruchom</button><button class="ibtn plain" data-act="upd-dismiss" aria-label="Zamknij">${ico.close}</button>`
+    : `<span class="grow"><b>Nowa wersja ${esc(S.update)}</b> – pobierz APK</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a><button class="ibtn plain" data-act="upd-dismiss" aria-label="Zamknij">${ico.close}</button>`;
 }
 
 // ------------------------------------------------------------ zdjęcia (bez przerysowywania całego ekranu)
@@ -412,7 +422,7 @@ function viewHome() {
     <header class="topbar hhead"><span class="brand">${globeLogo(38)}<b>Wyjazdy</b></span><span class="grow"></span>
       <a class="ibtn" href="#/new" aria-label="Nowy wyjazd">${ico.plus}</a></header>
     ${S.updateReady ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(S.updateReady.v)} gotowa</b><br>Włączy się sama przy następnym otwarciu.</span><button class="btn primary sm" data-act="apply-update">Uruchom teraz</button></div>`
-      : upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Ta zmienia widżety – pobierz i zainstaluj na starej.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>` : ''}
+      : upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Zawiera zmiany w widżetach – pobierz i zainstaluj na obecnej (dane zostaną).</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>` : ''}
     ${store.mode === 'demo' ? `<div class="banner warn">Tryb demo – dane tylko na tym urządzeniu.</div>` : ''}
     <section class="feat">
       <a class="feat-top" href="#/t/${esc(cur.code)}">
@@ -981,7 +991,7 @@ function viewSettings() {
     <div class="label">Aplikacja</div>
     <div class="list">
       <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
-      ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">Nowe wersje instalują się same, bez ponownej instalacji</span></span>${ico.chev}</button>` : ''}
+      ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">${S.update ? `Dostępna wersja ${esc(S.update)} – pobierz APK` : S.updateReady ? `Wersja ${esc(S.updateReady.v)} gotowa – uruchom ponownie` : 'Nowe wersje instalują się same, bez ponownej instalacji'}</span></span>${ico.chev}</button>` : ''}
       ${isNative ? `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Pobierz najnowszą wersję</span>${ico.chev}</a>` : `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Aplikacja na Androida (APK)</span>${ico.chev}</a>`}
     </div>
   </main>${navbar('settings')}`;
@@ -1623,6 +1633,7 @@ const actions = {
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
   'apply-update': async () => { const U = UPD(); if (U && S.updateReady) { toast('Uruchamiam nową wersję…'); try { await U.set({ id: S.updateReady.id }); } catch (e) { fail(e); } } },
   'check-update': () => checkUpdate(true),
+  'upd-dismiss': () => { S.updDismissed = true; renderUpdBar(); },
   'share-url': async (el) => {
     const url = el.dataset.url, title = el.dataset.title;
     if (navigator.share) { try { await navigator.share({ title, text: title, url }); } catch (e) {} }
@@ -2017,7 +2028,9 @@ async function nativeLevel() {
   const W = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Widget;
   try { return W && W.nativeLevel ? Number((await W.nativeLevel()).level) || 0 : 0; } catch (e) { return 0; }
 }
-let updBusy = false;
+let updBusy = false, updFetched = false;
+/* native:N – najstarszy APK, na którym działa nowy kod ekranów (pobiera się sam, bez reinstalacji),
+   apk:M  – poziom najnowszego APK; gdy nasz jest niższy, pokazujemy „Pobierz” (np. nowe widżety). */
 async function checkUpdate(force = false) {
   if (!isNative || !APP_BUILD || updBusy) return;
   updBusy = true;
@@ -2025,30 +2038,38 @@ async function checkUpdate(force = false) {
     const U = UPD();
     if (U) { try { await U.notifyAppReady(); } catch (e) {} }
     let rel = ls.get('updRel', null);
-    if (force || !rel || Date.now() - ls.get('updCheck', 0) > 2 * 3600e3) {
+    if (force || !updFetched || !rel || Date.now() - ls.get('updCheck', 0) > 20 * 60e3) {
       try {
         const r = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, { cache: 'no-store' });
         if (r.ok) {
           const j = await r.json();
           const zip = (j.assets || []).find((x) => x.name === 'web.zip');
           rel = { tag: j.tag_name, body: j.body || '', zip: zip ? zip.browser_download_url : '' };
-          ls.set('updRel', rel); ls.set('updCheck', Date.now());
+          ls.set('updRel', rel); ls.set('updCheck', Date.now()); updFetched = true;
         }
       } catch (e) {}
     }
     if (!rel) { if (force) toast('Brak połączenia – spróbuj później'); return; }
     const n = Number(String(rel.tag || '').split('.').pop());
-    if (!(n > APP_BUILD)) { if (force) toast(`Masz najnowszą wersję 1.${APP_BUILD}`); return; }
-    const need = Number((String(rel.body).match(/native:(\d+)/) || [])[1] || 0);
+    const body = String(rel.body);
+    const webMin = Number((body.match(/native:(\d+)/) || [])[1] || 0);
+    const apkLevel = Number((body.match(/apk:(\d+)/) || [])[1] || webMin);
     const have = await nativeLevel();
-    if (U && rel.zip && need && have >= need) {
+    const tag = String(rel.tag).replace(/^v/, '');
+    S.update = apkLevel > have ? tag : null;            // nowy APK (zmiany w widżetach / Androidzie)
+    if (!(n > APP_BUILD)) {
+      if (force) toast(S.update ? `Ekrany aktualne (1.${APP_BUILD}). Nowe widżety – pobierz APK ${tag}` : `Masz najnowszą wersję 1.${APP_BUILD}`, 4000);
+      scheduleRender();
+      return;
+    }
+    if (U && rel.zip && webMin && have >= webMin) {
       let b = null;
       try { const l = await U.list(); b = (l.bundles || []).find((x) => x.version === String(n) && x.status !== 'error'); } catch (e) {}
       if (!b) { if (force) toast('Pobieram nową wersję…'); b = await U.download({ url: rel.zip, version: String(n) }); }
       await U.next({ id: b.id });
-      S.updateReady = { v: '1.' + n, id: b.id }; S.update = null;
+      S.updateReady = { v: '1.' + n, id: b.id };
     } else {
-      S.update = String(rel.tag).replace(/^v/, '');
+      S.update = tag;
     }
     scheduleRender();
   } catch (e) {

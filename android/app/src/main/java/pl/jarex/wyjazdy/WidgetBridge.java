@@ -165,6 +165,9 @@ public class WidgetBridge extends Plugin {
     /** Poziom kodu natywnego tej instalacji APK. Podbij, gdy zmienia się coś w android/ –
      *  wtedy aktualizacja „bez reinstalacji” poprosi o nowy APK. */
     static final int NATIVE_LEVEL = 5;
+    /** Najstarszy poziom natywny, na którym działa obecny kod ekranów (web.zip).
+     *  Starsze APK z tym poziomem dostaną nową wersję ekranów same, bez reinstalacji. */
+    static final int WEB_MIN_NATIVE = 4;
 
     @PluginMethod
     public void nativeLevel(PluginCall call) {
