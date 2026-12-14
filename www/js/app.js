@@ -223,9 +223,26 @@ function onRoute() {
   window.scrollTo(0, 0);
 }
 
+/* Strona: ostatnio pobrane dane wyjazdu w pamięci telefonu – widać je od razu (i bez internetu),
+   a po chwili zastępują je świeże z serwera. */
+function saveSnap(code) {
+  if (isNative || store.mode !== 'firebase' || !S.trip || S.watching !== code) return;
+  try {
+    const c = S.trip.cover || {};
+    const trip = { ...S.trip, cover: c.type === 'photo' ? { type: 'photo' } : c };
+    localStorage.setItem('snap:' + code, JSON.stringify({ at: Date.now(), trip, exps: S.expenses }));
+  } catch (e) {}
+}
+let staleTimer = null;
 function watch(code) {
   S.watching = code;
   S.loading = true;
+  if (!isNative && store.mode === 'firebase' && (!S.trip || S.trip.id !== code)) {
+    try { const sn = JSON.parse(localStorage.getItem('snap:' + code) || 'null'); if (sn && sn.trip) { S.trip = sn.trip; S.expenses = sn.exps || []; S.meta = { cache: true }; S.loading = false; } } catch (e) {}
+  }
+  // Gdy po 12 s dalej nie ma potwierdzenia z serwera, a internet jest – połącz jeszcze raz.
+  clearTimeout(staleTimer);
+  staleTimer = setTimeout(() => { if (S.watching === code && S.meta && S.meta.cache && navigator.onLine) { lastRewatch = 0; rewatch(); } }, 12000);
   S.unsub.push(store.watchTrip(code, (trip, meta) => {
     S.loading = false;
     S.trip = trip;
@@ -239,6 +256,7 @@ function watch(code) {
     S.expenses = list;
     S.meta = meta;
     if (S.trip) rememberTrip(S.trip);
+    if (!meta.cache) saveSnap(code);
     scheduleRender();
   }, fail));
 }
@@ -379,6 +397,7 @@ function liveChip() {
   if (store.mode === 'demo') return '<span class="live demo"><i></i>Demo</span>';
   if (!S.online) return '<span class="live off"><i></i>Offline</span>';
   if (S.meta.pending || S.tripMeta?.pending) return '<span class="live busy"><i></i>Wysyłanie</span>';
+  if (S.meta.cache) return '<span class="live busy"><i></i>Łączenie…</span>';
   return '<span class="live"><i></i>Na żywo</span>';
 }
 function subTop(title, extra = '') {

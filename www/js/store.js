@@ -27,9 +27,11 @@ class FirebaseStore {
       // W aplikacji Android strumień WebChannel potrafi „zasnąć” – long polling dostarcza zmiany od razu.
       const nativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
       const net = nativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true };
-      this.db = fb.initializeFirestore(app, {
-        localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }), ...net
-      });
+      // Strona w przeglądarce: bez wspólnej pamięci kart (IndexedDB) – stara karta w tle potrafiła
+      // „trzymać” połączenie i inne karty pokazywały nieaktualne dane. Dane zawsze prosto z serwera.
+      this.db = nativeApp
+        ? fb.initializeFirestore(app, { localCache: fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() }), ...net })
+        : fb.initializeFirestore(app, net);
     } catch (e) {
       this.db = fb.initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
     }
