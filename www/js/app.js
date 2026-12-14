@@ -1154,12 +1154,63 @@ function openAdd(currency) {
   };
   renderAdd();
 }
-function openEdit(id) {
+// ============================================================ okna potwierdzenia (zamiast systemowych)
+const DLG_IC = {
+  warn: svg('<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.4v.1"/>', 28, 2.2),
+  danger: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', 28, 2),
+  ok: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 28, 2.8),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>', 28, 2.2),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', 28, 2)
+};
+let dlgDone = null;
+/** Ładne okno: ask({ tone, title, text, ok, cancel, input, confirmWord }) → true/false albo tekst (gdy input). */
+function ask(o) {
+  if (dlgDone) dlgDone(null);
+  const tone = o.tone || 'info';
+  let root = document.getElementById('dlg-root');
+  if (!root) { root = document.createElement('div'); root.id = 'dlg-root'; document.body.appendChild(root); }
+  const inp = o.input || o.confirmWord;
+  root.innerHTML = `<div class="dlg-ov" data-dlg="0"></div>
+    <div class="dlg tone-${tone}" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">
+      <div class="dlg-ic">${DLG_IC[o.icon || tone] || DLG_IC.info}</div>
+      <h3 id="dlg-t">${esc(o.title)}</h3>
+      ${o.html || (o.text ? `<p>${esc(o.text)}</p>` : '')}
+      ${inp ? `<input id="dlg-in" class="dlg-in" autocomplete="off" ${o.confirmWord ? `placeholder="Wpisz ${esc(o.confirmWord)}"` : `value="${esc(o.input.value || '')}" placeholder="${esc(o.input.placeholder || '')}"`}>` : ''}
+      <div class="dlg-btns">
+        <button class="btn dlg-cancel" data-dlg="0">${esc(o.cancel || 'Anuluj')}</button>
+        <button class="btn dlg-ok ${tone === 'danger' ? 'is-danger' : tone === 'warn' ? 'is-warn' : 'primary'}" data-dlg="1" ${o.confirmWord ? 'disabled' : ''}>${esc(o.ok || 'OK')}</button>
+      </div>
+    </div>`;
+  requestAnimationFrame(() => root.classList.add('show'));
+  const field = root.querySelector('#dlg-in'), okBtn = root.querySelector('.dlg-ok');
+  if (field) {
+    setTimeout(() => { field.focus(); if (!o.confirmWord) field.select(); }, 60);
+    field.addEventListener('input', () => { if (o.confirmWord) okBtn.disabled = field.value.trim().toUpperCase() !== o.confirmWord.toUpperCase(); });
+    field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !okBtn.disabled) okBtn.click(); });
+  }
+  return new Promise((res) => {
+    dlgDone = (v) => {
+      dlgDone = null; root.classList.remove('show');
+      setTimeout(() => { if (!dlgDone) root.innerHTML = ''; }, 180);
+      res(v);
+    };
+    root.onclick = (e) => {
+      const b = e.target.closest('[data-dlg]');
+      if (!b || b.disabled) return;
+      e.stopPropagation();
+      if (b.dataset.dlg !== '1') return dlgDone && dlgDone(o.input ? null : false);
+      dlgDone && dlgDone(o.input ? field.value.trim() : true);
+    };
+  });
+}
+const NIEROZ = 'Wyjazd dostanie status „Nierozliczony”, dopóki nie oddacie sobie różnicy.';
+
+async function openEdit(id) {
   const e = S.expenses.find((x) => x.id === id);
   if (!e) return;
   if (!isOpen()) { toast('Wyjazd zakończony – tylko podgląd'); return; }
   if (settledNow() && S.addUnlocked !== S.trip.id) {
-    if (!confirm('Wyjazd jest rozliczony – zmiana kwoty zmieni rozliczenie.\n\nZmienić mimo to? Wyjazd będzie oznaczony jako „Nierozliczony”, dopóki nie oddacie sobie różnicy.')) return;
+    if (!await ask({ tone: 'warn', icon: 'edit', title: 'Wyjazd jest rozliczony', text: 'Zmiana tego wydatku zmieni rozliczenie. ' + NIEROZ, ok: 'Edytuj mimo to' })) return;
     S.addUnlocked = S.trip.id;
   }
   const t = S.trip, type = e.type || 'shared';
@@ -1523,10 +1574,10 @@ async function fetchNbp(cur) {
 const actions = {
   join: () => joinCode($('#join-code')?.value),
   'join-open': () => { S.joinOpen = true; render(); $('#join-code')?.focus(); },
-  forget: (el) => {
+  forget: async (el) => {
     const code = el.dataset.code;
     const h = ls.get('history', []).find((x) => x.code === code);
-    if (!confirm(`Usunąć „${h ? h.title : code}” z Twojej listy?\n\nWyjazd zostanie u pozostałych uczestników. Wrócisz do niego, wpisując kod ${code}.`)) return;
+    if (!await ask({ tone: 'warn', title: `Usunąć „${h ? h.title : code}” z listy?`, text: `Wyjazd zostanie u pozostałych uczestników. Wrócisz do niego, wpisując kod ${code}.`, ok: 'Usuń z listy' })) return;
     if (S.watching === code) stopWatching();
     forgetTrip(code); closePicker(); go('#/'); toast('Usunięto z listy');
   },
@@ -1545,8 +1596,7 @@ const actions = {
   'delete-trip-home': async (el) => {
     const code = el.dataset.code;
     const h = ls.get('history', []).find((x) => x.code === code);
-    if (!confirm(`Usunąć CAŁY wyjazd „${h ? h.title : code}” u wszystkich uczestników, razem z wydatkami?\n\nTego nie da się cofnąć.`)) return;
-    if ((prompt('Wpisz USUŃ, żeby potwierdzić') || '').trim().toUpperCase() !== 'USUŃ') return;
+    if (!await ask({ tone: 'danger', title: `Usunąć cały wyjazd „${h ? h.title : code}”?`, text: 'Zniknie u wszystkich uczestników, razem z wydatkami. Tego nie da się cofnąć. Wpisz USUŃ, żeby potwierdzić.', confirmWord: 'USUŃ', ok: 'Usuń' })) return;
     closePicker();
     try {
       if (S.watching === code) stopWatching();
@@ -1607,21 +1657,22 @@ const actions = {
   'settle-mode': (el) => { S.settleMode = el.dataset.v === 'pln' ? 'pln' : 'split'; render(); },
   add: (el) => openAdd(el && el.dataset ? el.dataset.cur : undefined),
   'rep-pick': (el) => { S.repCode = el.dataset.code; onRoute(); },
-  'unlock-add': () => {
-    if (!confirm('Wyjazd jest rozliczony. Dodać nowy wydatek mimo to?\n\nWyjazd będzie oznaczony jako „Nierozliczony”, dopóki nie oddacie sobie różnicy.')) return;
+  'unlock-add': async () => {
+    if (!await ask({ tone: 'warn', title: 'Dodać wydatek mimo to?', text: 'Wyjazd jest już rozliczony. ' + NIEROZ, ok: 'Dodaj wydatek' })) return;
     S.addUnlocked = S.trip.id; render();
   },
   'skip-me-off': () => { S.skipMe = false; render(); },
   edit: (el) => openEdit(el.dataset.id),
   'copy-amt': (el) => copyText(el.dataset.v, 'Skopiowano kwotę ' + el.dataset.v),
-  'mark-paid': (el) => {
+  'mark-paid': async (el) => {
     const { from, to, cur } = el.dataset, amt = Number(el.dataset.amt);
-    if (!confirm(`${mNameFull(from)} oddał(a) ${money(amt, cur)} dla ${mNameFull(to)}?`)) return;
+    if (!await ask({ tone: 'ok', title: 'Potwierdzić zwrot?', ok: 'Tak, oddane',
+      html: `<div class="dlg-xfer"><span>${avatar(from, 'sm')}<b>${esc(mNameFull(from))}</b></span><i>→</i><span>${avatar(to, 'sm')}<b>${esc(mNameFull(to))}</b></span></div><div class="dlg-amt">${money(amt, cur)}</div>` })) return;
     store.addExpense(S.trip.id, { id: newId(), type: 'transfer', payer: from, recipient: to, amount: amt, currency: cur, desc: 'Zwrot', note: '', date: todayISO(), createdAt: Date.now(), createdBy: S.uid, splitAmong: null, shares: null, category: null }).catch(fail);
     toast('Oznaczono jako oddane');
     setTimeout(() => { if (S.trip && isSettled(S.trip, S.expenses)) toast('Wszyscy rozliczeni ✓', 3500); }, 1500);
   },
-  'undo-paid': (el) => { if (confirm('Cofnąć oznaczenie przelewu?')) store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); },
+  'undo-paid': async (el) => { if (await ask({ tone: 'warn', title: 'Cofnąć zwrot?', text: 'Ten przelew wróci do listy „Do oddania”.', ok: 'Cofnij zwrot' })) store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); },
   'share-result': async () => {
     const t = S.trip, b = computeBalances(t, S.expenses), tr = settle(b.balance);
     const lines = [`Rozliczenie: ${t.title}`, `Koszt wyjazdu: ${fmt(b.total)} zł (na osobę ${fmt(b.total / (totalWeight(t) || 1))} zł)`, ''];
@@ -1639,13 +1690,13 @@ const actions = {
   },
   pdf: () => makePdf(false),
   'pdf-share': () => makePdf(true),
-  'close-trip': (el) => {
+  'close-trip': async (el) => {
     const rem = Number(el.dataset.remaining);
-    const msg = rem ? `Zostały ${rem} nieoddane przelewy. Zakończyć wyjazd mimo to?\n\nPo zakończeniu nikt nie doda już wydatków, a kurs zostanie zamrożony.` : 'Zakończyć wyjazd? Nikt nie doda już wydatków, a kurs zostanie zamrożony.';
-    if (!confirm(msg)) return;
+    if (!await ask({ tone: rem ? 'warn' : 'ok', title: 'Zakończyć wyjazd?', ok: 'Zakończ wyjazd',
+      text: (rem ? `Zostały ${rem} nieoddane przelewy. ` : '') + 'Po zakończeniu nikt nie doda już wydatków, a kurs zostanie zamrożony.' })) return;
     store.updateTrip(S.trip.id, { status: 'closed', closedAt: Date.now() }).then(() => toast('Wyjazd rozliczony')).catch(fail);
   },
-  reopen: () => { if (confirm('Otworzyć wyjazd ponownie?')) store.updateTrip(S.trip.id, { status: 'open', closedAt: null }).catch(fail); },
+  reopen: async () => { if (await ask({ tone: 'info', title: 'Otworzyć wyjazd ponownie?', text: 'Znów będzie można dodawać wydatki.', ok: 'Otwórz' })) store.updateTrip(S.trip.id, { status: 'open', closedAt: null }).catch(fail); },
   'share-link': async () => {
     const url = inviteUrl();
     const text = `Dołącz do wyjazdu „${S.trip.title}” w aplikacji Wyjazdy. Kod: ${S.trip.id}`;
@@ -1676,16 +1727,16 @@ const actions = {
     const members = S.trip.members.map((m) => m.id === el.dataset.id ? { ...m, weight: Math.min(8, Math.max(1, memberWeight(m) + Number(el.dataset.d))) } : m);
     store.updateTrip(S.trip.id, { members }).catch(fail);
   },
-  rename: (el) => {
+  rename: async (el) => {
     const m = member(el.dataset.id);
-    const name = (prompt('Nowa nazwa:', m.name) || '').trim();
+    const name = (await ask({ tone: 'info', icon: 'edit', title: 'Zmień nazwę', input: { value: m.name, placeholder: 'np. Ewa i Jarek' }, ok: 'Zapisz' }) || '').trim();
     if (!name || name === m.name) return;
     store.updateTrip(S.trip.id, { members: S.trip.members.map((x) => x.id === m.id ? { ...x, name } : x) }).catch(fail);
   },
-  'remove-member': (el) => {
+  'remove-member': async (el) => {
     const m = member(el.dataset.id);
     if (S.trip.members.length <= 2) { toast('Muszą zostać co najmniej 2 osoby'); return; }
-    if (!confirm(`Usunąć „${m.name}” z wyjazdu?`)) return;
+    if (!await ask({ tone: 'danger', title: `Usunąć „${m.name}” z wyjazdu?`, text: 'Osoba zniknie z listy uczestników.', ok: 'Usuń' })) return;
     store.updateTrip(S.trip.id, { members: S.trip.members.filter((x) => x.id !== m.id) }).catch(fail);
   },
   nbp: async (el) => {
@@ -1718,8 +1769,7 @@ const actions = {
     toast(ok ? 'Jesteś teraz organizatorem' : 'Nieprawidłowy kod organizatora');
   },
   'delete-trip': async () => {
-    if (!confirm('Usunąć CAŁY wyjazd u wszystkich uczestników? Tego nie da się cofnąć.')) return;
-    if ((prompt('Wpisz USUŃ, żeby potwierdzić') || '').trim().toUpperCase() !== 'USUŃ') return;
+    if (!await ask({ tone: 'danger', title: 'Usunąć cały wyjazd?', text: 'Zniknie u wszystkich uczestników, razem z wydatkami. Tego nie da się cofnąć. Wpisz USUŃ, żeby potwierdzić.', confirmWord: 'USUŃ', ok: 'Usuń' })) return;
     const code = S.trip.id;
     try { stopWatching(); await store.deleteTrip(code); forgetTrip(code); go('#/'); toast('Wyjazd usunięty'); }
     catch (e) { fail(e); watch(code); }
@@ -1753,8 +1803,8 @@ const actions = {
   'add-close': () => closeAdd(),
   'add-cur': (el) => { readAddInputs(); S.add.currency = el.dataset.v; renderAdd(); },
   'add-save': () => saveAdd(),
-  'add-delete': () => {
-    if (!confirm('Usunąć ten wydatek u wszystkich?')) return;
+  'add-delete': async () => {
+    if (!await ask({ tone: 'danger', title: 'Usunąć ten wydatek?', text: settledNow() ? 'Zniknie u wszystkich. ' + NIEROZ : 'Zniknie u wszystkich uczestników.', ok: 'Usuń' })) return;
     store.deleteExpense(S.trip.id, S.add.id).catch(fail);
     closeAdd(); toast('Usunięto');
   },
@@ -1767,8 +1817,8 @@ const actions = {
   undo: (el) => { store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); $('#utoast')?.classList.remove('show'); toast('Cofnięto'); },
   member: (el) => { S.msheet = el.dataset.id; renderMemberSheet(); },
   'msheet-close': () => { S.msheet = null; closePicker(); },
-  'member-photo-del': (el) => {
-    if (!confirm('Usunąć zdjęcie? Wróci inicjał.')) return;
+  'member-photo-del': async (el) => {
+    if (!await ask({ tone: 'warn', title: 'Usunąć zdjęcie?', text: 'Zamiast zdjęcia wróci inicjał.', ok: 'Usuń zdjęcie' })) return;
     store.updateTrip(S.trip.id, { members: S.trip.members.map((m) => { if (m.id !== el.dataset.id) return m; const { photo, ...rest } = m; return rest; }) }).then(() => toast('Usunięto zdjęcie')).catch(fail);
   },
   'show-keys': () => { const d = $('#add-desc'); if (d) d.blur(); $('.add')?.classList.remove('typing'); },
@@ -2065,6 +2115,7 @@ async function handleWidgetAction() {
 }
 onResume(handleWidgetAction);
 onBackButton(() => {
+  if (dlgDone) { dlgDone(null); return; }
   if (S.msheet) { S.msheet = null; closePicker(); return; }
   if (S.picker) { closePicker(); renderAdd(); return; }
   if (S.add) { closeAdd(); return; }
