@@ -494,7 +494,7 @@ public class QuickAddActivity extends Activity {
                 try { sendToFirestore(app, fbKey, fbProject, code, exp); sent = true; } catch (Throwable e) { sent = false; }
             }
             if (!sent) enqueue(app, code, exp);
-            addRecentLocally(app, code, category + " · " + payerName, money(v, currency, foreignSym));
+            addRecentLocally(app, code, category + " · " + payerName, money(v, currency, foreignSym), category, payerName);
             final boolean ok = sent;
             runOnUiThread(() -> {
                 Toast.makeText(app, ok ? "Zapisano: " + label : "Zapisano. Wyślę przy otwarciu aplikacji: " + label, Toast.LENGTH_LONG).show();
@@ -539,7 +539,7 @@ public class QuickAddActivity extends Activity {
         return q;
     }
 
-    static void addRecentLocally(Context ctx, String code, String title, String amount) {
+    static void addRecentLocally(Context ctx, String code, String title, String amount, String cat, String payer) {
         try {
             JSONObject trips = WidgetUpdater.readTrips(ctx);
             JSONObject d = trips.optJSONObject(code);
@@ -549,6 +549,12 @@ public class QuickAddActivity extends Activity {
             rec.put(new JSONObject().put("t", title).put("a", amount));
             if (old != null) for (int i = 0; i < old.length() && rec.length() < 5; i++) rec.put(old.get(i));
             d.put("recent", rec);
+            // Lista „Wszystkie wydatki” w widżetach – nowy wydatek od razu na górze.
+            JSONArray oldAll = d.optJSONArray("all");
+            JSONArray all = new JSONArray();
+            all.put(new JSONObject().put("t", cat).put("s", "dziś · " + payer).put("a", amount).put("c", cat).put("tr", false));
+            if (oldAll != null) for (int i = 0; i < oldAll.length() && all.length() < 300; i++) all.put(oldAll.get(i));
+            d.put("all", all);
             trips.put(code, d);
             WidgetUpdater.writeTrips(ctx, trips);
             WidgetUpdater.updateAll(ctx);

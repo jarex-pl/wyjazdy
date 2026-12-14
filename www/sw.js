@@ -1,6 +1,6 @@
 // Service worker: aplikacja otwiera się też bez internetu.
 // Po każdej zmianie plików aplikacji podbij numer wersji poniżej.
-const VERSION = 'wyjazdy-v20';
+const VERSION = 'wyjazdy-v21';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/calc.js', 'js/data.js', 'js/config.js', 'js/native.js', 'js/version.js', 'js/cover.js', 'js/scene.js',
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (e) => {
   // Własne pliki: najpierw sieć (świeże wersje), w razie braku sieci – pamięć.
   if (sameOrigin) {
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' })).then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: req.mode === 'navigate' }).then((r) => r || caches.match('index.html')))

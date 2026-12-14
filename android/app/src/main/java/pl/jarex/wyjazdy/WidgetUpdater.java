@@ -30,9 +30,6 @@ public final class WidgetUpdater {
     static final String KEY_CURRENT = "current";
     static final String ACTION_NEXT = "pl.jarex.wyjazdy.NEXT_TRIP";
 
-    private static final int[] ROW_IDS = {R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5};
-    private static final int[] ROW_TITLE = {R.id.row1_title, R.id.row2_title, R.id.row3_title, R.id.row4_title, R.id.row5_title};
-    private static final int[] ROW_AMOUNT = {R.id.row1_amount, R.id.row2_amount, R.id.row3_amount, R.id.row4_amount, R.id.row5_amount};
 
     private WidgetUpdater() {}
 
@@ -152,6 +149,7 @@ public final class WidgetUpdater {
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         int[] balanceIds = mgr.getAppWidgetIds(new ComponentName(ctx, BalanceWidget.class));
         for (int id : balanceIds) updateBalance(ctx, mgr, id);
+        if (balanceIds.length > 0) mgr.notifyAppWidgetViewDataChanged(balanceIds, R.id.bal_list);
         int[] quickIds = mgr.getAppWidgetIds(new ComponentName(ctx, QuickAddWidget.class));
         for (int id : quickIds) updateQuick(ctx, mgr, id);
         int[] oweIds = mgr.getAppWidgetIds(new ComponentName(ctx, OweWidget.class));
@@ -294,15 +292,29 @@ public final class WidgetUpdater {
         v.setTextColor(R.id.balance_label, st.label);
         v.setTextColor(R.id.balance_hint, st.label);
         v.setTextColor(R.id.balance_value, st.value);
-        for (int i = 0; i < ROW_IDS.length; i++) { v.setTextColor(ROW_TITLE[i], st.row); v.setTextColor(ROW_AMOUNT[i], st.row); }
+        v.setTextColor(R.id.bal_head, st.label);
         v.setOnClickPendingIntent(R.id.widget_root, openApp(ctx, null, 100));
+        // Przewijana lista wszystkich wydatków (wcześniej tylko 5 ostatnich).
+        Intent svc = new Intent(ctx, ExpensesWidgetService.class);
+        svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+        svc.putExtra(ExpensesWidgetService.EXTRA_COMPACT, true);
+        svc.setData(android.net.Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+        v.setRemoteAdapter(R.id.bal_list, svc);
+        v.setEmptyView(R.id.bal_list, R.id.bal_empty);
+        Intent listOpen = new Intent(ctx, MainActivity.class);
+        listOpen.setAction("pl.jarex.wyjazdy.ACTION_LIST");
+        listOpen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String lc = currentCode(ctx);
+        if (!lc.isEmpty()) listOpen.putExtra(EXTRA_ADD, "list|" + lc);
+        int lflags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        v.setPendingIntentTemplate(R.id.bal_list, PendingIntent.getActivity(ctx, 104, listOpen, lflags));
         if (d == null) {
             v.setTextViewText(R.id.trip_title, "Wyjazdy");
             v.setTextViewText(R.id.balance_label, "Otwórz aplikację i wybierz wyjazd");
             v.setTextViewText(R.id.balance_value, "—");
             v.setTextViewText(R.id.balance_hint, "");
             v.setViewVisibility(R.id.buttons, View.GONE);
-            for (int r : ROW_IDS) v.setViewVisibility(r, View.GONE);
+            v.setViewVisibility(R.id.bal_head, View.GONE);
             mgr.updateAppWidget(widgetId, v);
             return;
         }
@@ -333,14 +345,10 @@ public final class WidgetUpdater {
             v.setOnClickPendingIntent(R.id.btn_pln, quickAdd(ctx, "PLN", null, 102));
         }
 
-        JSONArray recent = d.optJSONArray("recent");
-        for (int i = 0; i < ROW_IDS.length; i++) {
-            JSONObject r = recent != null ? recent.optJSONObject(i) : null;
-            if (r == null) { v.setViewVisibility(ROW_IDS[i], View.GONE); continue; }
-            v.setViewVisibility(ROW_IDS[i], View.VISIBLE);
-            v.setTextViewText(ROW_TITLE[i], r.optString("t", ""));
-            v.setTextViewText(ROW_AMOUNT[i], r.optString("a", ""));
-        }
+        JSONArray all = d.optJSONArray("all");
+        int n = all != null ? all.length() : 0;
+        v.setViewVisibility(R.id.bal_head, View.VISIBLE);
+        v.setTextViewText(R.id.bal_head, n > 0 ? "Wydatki (" + n + ") – przewiń" : "Wydatki");
         mgr.updateAppWidget(widgetId, v);
     }
 

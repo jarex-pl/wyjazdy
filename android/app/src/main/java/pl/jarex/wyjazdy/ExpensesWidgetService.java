@@ -11,17 +11,19 @@ import org.json.JSONObject;
 
 /** Dostarcza wiersze do przewijanej listy w widżecie „Wszystkie wydatki”. */
 public class ExpensesWidgetService extends RemoteViewsService {
+    static final String EXTRA_COMPACT = "compact";
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new Factory(getApplicationContext());
+        return new Factory(getApplicationContext(), intent.getBooleanExtra(EXTRA_COMPACT, false));
     }
 
     static class Factory implements RemoteViewsFactory {
         private final Context ctx;
         private JSONArray items = new JSONArray();
         private WidgetUpdater.Style st;
+        private final boolean compact;
 
-        Factory(Context ctx) { this.ctx = ctx; }
+        Factory(Context ctx, boolean compact) { this.ctx = ctx; this.compact = compact; }
 
         @Override public void onCreate() { load(); }
         @Override public void onDataSetChanged() { load(); }
@@ -41,9 +43,9 @@ public class ExpensesWidgetService extends RemoteViewsService {
 
         @Override
         public RemoteViews getViewAt(int position) {
-            RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_expense_row);
+            RemoteViews v = new RemoteViews(ctx.getPackageName(), compact ? R.layout.widget_balance_row : R.layout.widget_expense_row);
             JSONObject e = items.optJSONObject(position);
-            if (e == null) return v;
+            if (e == null || st == null) return v;
             boolean tr = e.optBoolean("tr", false);
             v.setTextViewText(R.id.er_icon, tr ? "↔" : QuickAddActivity.emoji(e.optString("c", "")));
             v.setTextViewText(R.id.er_title, e.optString("t", ""));
