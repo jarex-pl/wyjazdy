@@ -162,6 +162,9 @@ function isSettled(t, exps) {
   const f = t.currency || 'EUR';
   return f !== 'PLN' && !settle(computeBalances(t, exps, { currency: f }).balance).length && !settle(computeBalances(t, exps, { currency: 'PLN' }).balance).length;
 }
+/** Był już zwrot pieniędzy, ale potem doszły wydatki i trzeba oddać różnicę → „Nierozliczony”. */
+function isReopened(t, exps) { return exps.some((e) => e.type === 'transfer') && !isSettled(t, exps); }
+function reopenedNow() { return !!(S.trip && isReopened(S.trip, S.expenses)); }
 function rememberTrip(t) {
   const h = ls.get('history', []);
   const old = h.find((x) => x.code === t.id) || {};
@@ -178,6 +181,7 @@ function rememberTrip(t) {
     const me = ls.get('me:' + t.id, null);
     entry.my = me && bb.balance[me] != null ? round2(bb.balance[me]) : null;
     entry.settled = isSettled(t, exps);
+    entry.reopened = isReopened(t, exps);
     const d = exps.map((e) => e.date).filter(Boolean).sort();
     entry.from = d[0] || null; entry.to = d[d.length - 1] || null;
   }
@@ -388,6 +392,7 @@ function statusPill(h) {
   const ok = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 14, 3);
   return h.status === 'closed' ? `<span class="pill ok">${ok} Zakończony</span>`
     : h.settled ? `<span class="pill ok">${ok} Rozliczony</span>`
+    : h.reopened ? '<span class="pill warn">Nierozliczony</span>'
     : (h.my != null && h.my < -0.009) ? '<span class="pill warn">Do oddania</span>'
     : (h.my != null && h.my > 0.009) ? '<span class="pill blue">Do odebrania</span>' : '<span class="pill blue">W trakcie</span>';
 }
@@ -644,7 +649,7 @@ function viewQuick() {
   const my = me ? round2(b.balance[me] || 0) : null;
   const head = `<header class="qtop"><a class="ibtn plain" href="#/" aria-label="Start">${ico.back}</a>
       <div class="grow"><b class="qtitle">${flagImg(t.country)} ${esc(t.title)}</b>
-        <span class="qsub">${esc(peopleLabel(t))}${me ? ` · <a href="#/t/${esc(t.id)}/settle">Twój bilans <b class="${my > 0.009 ? 'pos-t' : my < -0.009 ? 'neg-t' : ''}">${signed(my)}${NB}zł</b></a>` : ''}</span></div></header>`;
+        <span class="qsub">${esc(peopleLabel(t))}${me ? ` · <a href="#/t/${esc(t.id)}/settle">Twój bilans <b class="${my > 0.009 ? 'pos-t' : my < -0.009 ? 'neg-t' : ''}">${signed(my)}${NB}zł</b></a>` : ''}</span></div>${reopenedNow() ? `<a class="reo-chip" href="#/t/${esc(t.id)}/settle">Nierozliczone</a>` : ''}</header>`;
   if (!isOpen()) return `<main class="page qa tab-pad">${head}<div class="banner ok">${ico.check}<span><b>Wyjazd zakończony.</b> Nie można już dodawać wydatków.</span></div>
     <div class="closed-note"><a class="btn primary" href="#/t/${esc(t.id)}/settle">Zobacz rozliczenie</a></div></main>${tripTabs('')}`;
   if (!canAdd()) return `<main class="page qa tab-pad">${head}${lockedBanner(true)}</main>${tripTabs('')}`;
@@ -727,7 +732,7 @@ function viewDashboard() {
         <div class="meta"><span>${people} ${people < 5 && people > 1 ? 'osoby' : people === 1 ? 'osoba' : 'osób'}</span><a class="faces" href="#/t/${esc(t.id)}/edit" aria-label="Osoby">${(t.members || []).slice(0, 5).map((m) => avatar(m.id, 'sm')).join('')}</a></div>
       </div>
     </div>
-    ${!isOpen() ? `<div class="banner ok">${ico.check}<span><b>Wyjazd zakończony.</b> Tylko do odczytu.</span></div>` : !canAdd() ? lockedBanner() : ''}
+    ${!isOpen() ? `<div class="banner ok">${ico.check}<span><b>Wyjazd zakończony.</b> Tylko do odczytu.</span></div>` : !canAdd() ? lockedBanner() : reopenedNow() ? reopenedBanner() : ''}
     ${me ? `<a class="bal" href="#/t/${esc(t.id)}/settle">
       <span class="lbl">Twój bilans <span>Rozliczenie ›</span></span>
       <div class="big ${myBal < -0.009 ? 'neg' : 'pos'}">${signed(myBal)}<small>zł</small></div>
@@ -872,7 +877,8 @@ function viewSettle() {
       <button class="${mode === 'split' ? 'on' : ''}" data-act="settle-mode" data-v="split">Osobno ${esc(sym(f))} i zł</button>
       <button class="${mode === 'pln' ? 'on' : ''}" data-act="settle-mode" data-v="pln">Wszystko w zł</button>
     </div>` : ''}
-    ${isSettled(t, S.expenses) ? `<div class="banner ok settled-banner"><span class="okc">${ico.check}</span><span class="grow"><b>Wyjazd rozliczony</b><br>Wszyscy oddali, co mieli oddać.${isOpen() && isAdmin() ? ' Możesz go zakończyć niżej.' : ''}</span></div>` : ''}
+    ${isSettled(t, S.expenses) ? `<div class="banner ok settled-banner"><span class="okc">${ico.check}</span><span class="grow"><b>Wyjazd rozliczony</b><br>Wszystko spłacone – nikt nikomu nic nie jest winien.${isOpen() && isAdmin() ? ' Możesz go zakończyć niżej.' : ''}</span></div>`
+      : isReopened(t, S.expenses) ? `<div class="banner warn"><span class="grow"><b>Nierozliczony</b><br>Po rozliczeniu doszły nowe wydatki. Poniżej, kto komu oddaje różnicę.</span></div>` : ''}
     ${body}
     ${done.length ? `<div class="sec-title">Już oddane</div><div class="xlist">${done.map((e) => `
       <div class="paid-row">${avatar(e.payer, 'sm')}<span class="grow"><b>${esc(mNameFull(e.payer))} → ${esc(mNameFull(e.recipient))}</b><span>${fmtDate(e.date)}</span></span>
@@ -1122,12 +1128,15 @@ function drawQr() {
 }
 
 // ============================================================ dodawanie wydatku
+function reopenedBanner() {
+  return `<a class="banner warn reopened" href="#/t/${esc(S.trip.id)}/settle"><span class="grow"><b>Nierozliczony</b><br>Po rozliczeniu doszły nowe wydatki – trzeba oddać różnicę.</span><span class="v">Zobacz ›</span></a>`;
+}
 function lockedBanner(big) {
   const t = S.trip;
   return `<section class="locked ${big ? 'big' : ''}">
     <span class="okc">${ico.check}</span>
     <b>Wyjazd rozliczony</b>
-    <span>Wszyscy oddali, co mieli oddać – dodawanie wydatków jest zablokowane.</span>
+    <span>Wszystko spłacone – nikt nikomu nic nie jest winien. Dodawanie wydatków jest zablokowane.</span>
     ${big ? `<a class="btn primary" href="#/t/${esc(t.id)}/settle">Zobacz rozliczenie</a>` : ''}
     <button class="link" data-act="unlock-add">Zapomnieliście o wydatku? Dodaj mimo to</button>
   </section>`;
@@ -1334,13 +1343,18 @@ function updateSharesLeft() {
 // ------------------------------------------------------------ widżety Androida
 let widgetTimer = null;
 function scheduleWidget() { if (!isNative) return; clearTimeout(widgetTimer); widgetTimer = setTimeout(pushWidget, 500); }
+function widgetHint(me, bal) {
+  const h = me ? (bal > 0.009 ? 'inni oddadzą Ci tę kwotę' : bal < -0.009 ? 'tyle musisz oddać' : 'jesteś na zero') : '';
+  if (reopenedNow()) return 'Nierozliczone' + (h ? ' – ' + h : '');
+  return h.charAt(0).toUpperCase() + h.slice(1);
+}
 function oweData(b, me) {
   if (!me) return { title: 'Rozliczenie', who: '', amount: '', extra: 'Wybierz w aplikacji, kim jesteś' };
   const tr = settle(b.balance);
   const toMe = tr.filter((x) => x.to === me), fromMe = tr.filter((x) => x.from === me);
   if (toMe.length) { const [a, ...r] = toMe; return { title: 'Do oddania Tobie', who: mNameFull(a.from), amount: money(a.amount, 'PLN'), sign: 'pos', extra: r.map((x) => '+ ' + money(x.amount, 'PLN') + ' · ' + mNameFull(x.from)).join('\n') }; }
   if (fromMe.length) { const [a, ...r] = fromMe; return { title: 'Ty oddajesz', who: mNameFull(a.to), amount: money(a.amount, 'PLN'), sign: 'neg', extra: r.map((x) => '+ ' + money(x.amount, 'PLN') + ' · ' + mNameFull(x.to)).join('\n') }; }
-  return { title: 'Rozliczenie', who: 'Wszyscy na zero', amount: '', sign: 'zero', extra: '' };
+  return { title: 'Rozliczenie', who: settledNow() ? '✓ Rozliczone' : 'Wszyscy na zero', amount: '', sign: 'pos', extra: settledNow() ? 'Nikt nikomu nic nie jest winien' : '' };
 }
 function widgetPhoto(t) {
   const c = t.cover || {};
@@ -1376,9 +1390,9 @@ function pushWidget() {
     all: allForWidget(t),
     foreign: foreign(), foreignSym: sym(foreign()),
     balanceLabel: me ? 'Twój bilans' : 'Koszt wyjazdu',
-    balanceText: me ? signed(bal) + ' zł' : fmt(b.total) + ' zł',
-    balanceSign: me ? (bal > 0.009 ? 'pos' : bal < -0.009 ? 'neg' : 'zero') : 'zero',
-    balanceHint: settledNow() ? 'Wyjazd rozliczony ✓ – wszyscy oddali' : me ? (bal > 0.009 ? 'Inni oddadzą Ci tę kwotę' : bal < -0.009 ? 'Tyle musisz oddać' : 'Jesteś na zero') : '',
+    balanceText: settledNow() ? '✓ Rozliczone' : me ? signed(bal) + ' zł' : fmt(b.total) + ' zł',
+    balanceSign: settledNow() ? 'pos' : me ? (bal > 0.009 ? 'pos' : bal < -0.009 ? 'neg' : 'zero') : 'zero',
+    balanceHint: settledNow() ? 'Nikt nikomu nic nie jest winien' : widgetHint(me, bal),
     recent, owe: oweData(b, me),
     totalText: fmt0(b.total) + ' zł', perPersonText: fmt0(b.total / (totalWeight(t) || 1)) + ' zł',
     subtitle: [countryName(t.country), tripDates(), peopleLabel(t)].filter(Boolean).join(' · '),
@@ -1590,7 +1604,7 @@ const actions = {
   add: (el) => openAdd(el && el.dataset ? el.dataset.cur : undefined),
   'rep-pick': (el) => { S.repCode = el.dataset.code; onRoute(); },
   'unlock-add': () => {
-    if (!confirm('Wyjazd jest rozliczony. Dodać nowy wydatek mimo to?\n\nPo dodaniu trzeba będzie rozliczyć się jeszcze raz.')) return;
+    if (!confirm('Wyjazd jest rozliczony. Dodać nowy wydatek mimo to?\n\nWyjazd będzie oznaczony jako „Nierozliczony”, dopóki nie oddacie sobie różnicy.')) return;
     S.addUnlocked = S.trip.id; render();
   },
   'skip-me-off': () => { S.skipMe = false; render(); },

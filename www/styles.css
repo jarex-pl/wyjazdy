@@ -982,3 +982,9 @@ body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 
 #updbar b { color: var(--ink); }
 #updbar .btn { min-height: 36px; flex: none; }
 #updbar .ibtn { width: 36px; height: 36px; flex: none; }
+
+/* Nierozliczony – po rozliczeniu doszły wydatki */
+.banner.reopened { text-decoration: none; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(252,211,77,.4); }
+.banner.reopened .v { font-weight: 700; white-space: nowrap; }
+.reo-chip { flex: none; align-self: center; padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; text-decoration: none;
+  background: var(--warn-l); color: var(--warn); border: 1px solid rgba(252,211,77,.45); white-space: nowrap; }
