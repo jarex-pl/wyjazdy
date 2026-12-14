@@ -3,5 +3,6 @@
     <color name="colorPrimary">#2457F5</color>
     <color name="colorPrimaryDark">#1A3FB8</color>
     <color name="colorAccent">#FF8A3D</color>
-    <color name="splashBackground">#0A1A44</color>
+    <color name="splashBackground">#0F1115</color>
+    <color name="appBackground">#0F1115</color>
 </resources>
