@@ -1024,3 +1024,9 @@ html.noanim .dlg, html.noanim .dlg-ov { transition: none; }
 /* kwota na 1 osobę w liście wydatków */
 .exp .a .pp { margin-top: 3px; font-size: 12.5px; font-weight: 650; color: var(--blue); }
 .exp .a .pp i { font-style: normal; font-weight: 500; color: var(--muted); margin-left: 2px; }
+
+/* data wydatku na ekranie szybkiego dodawania */
+.qamt .crow { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
+.datechip.qd { height: 30px; padding: 0 10px; font-size: 13px; gap: 5px; border-radius: 15px; color: var(--muted); }
+.datechip.qd svg { width: 15px; height: 15px; }
+.datechip.qd.past { color: var(--warn); background: var(--warn-l); border-color: rgba(252,211,77,.45); }

@@ -417,6 +417,13 @@ function tripCard(h, i) {
     <button class="tc-more" data-act="trip-menu" data-code="${esc(h.code)}" aria-label="Opcje wyjazdu ${esc(h.title)}">${ico.dots}</button>
   </div>`;
 }
+/** Podpowiedź o nowych widżetach pokazujemy na starcie tylko raz – potem jest w Ustawieniach. */
+function markHintShown() {
+  const lv = S.apkHint.level;
+  if (S.hintShownNow === lv) return true;
+  if (ls.get('apkHintShown', 0) >= lv) return false;
+  ls.set('apkHintShown', lv); S.hintShownNow = lv; return true;
+}
 function viewHome() {
   const hist = ls.get('history', []);
   if (!hist.length) return viewWelcome();
@@ -432,7 +439,7 @@ function viewHome() {
     ${S.updateReady ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(S.updateReady.v)} gotowa</b><br>Włączy się sama przy następnym otwarciu.</span><button class="btn primary sm" data-act="apply-update">Uruchom teraz</button></div>`
       : upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Pobierz i zainstaluj na obecnej – dane zostaną.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>`
       : S.webUpdate ? `<div class="banner info"><span class="grow"><b>Nowa wersja 1.${esc(String(S.webUpdate))}</b><br>Odśwież, aby ją włączyć.</span><button class="btn primary sm" data-act="web-reload">Odśwież</button></div>`
-      : S.apkHint && ls.get('apkHintSeen', 0) < S.apkHint.level ? `<div class="banner info"><span class="grow"><b>Nowe widżety</b><br>Aplikacja jest aktualna. Żeby mieć nowe widżety, zainstaluj APK ${esc(S.apkHint.tag)} na obecną – dane zostaną.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener" data-apkseen="1">Pobierz</a><button class="ibtn plain" data-act="apk-hint-seen" aria-label="Zamknij">${ico.close}</button></div>` : ''}
+      : S.apkHint && ls.get('apkHintSeen', 0) < S.apkHint.level && markHintShown() ? `<div class="banner info"><span class="grow"><b>Aplikacja jest aktualna ✓</b><br>Opcjonalnie: nowsze widżety są w APK ${esc(S.apkHint.tag)}. Możesz je zainstalować na obecną – dane zostaną.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener" data-apkseen="1">Pobierz</a><button class="ibtn plain" data-act="apk-hint-seen" aria-label="Zamknij">${ico.close}</button></div>` : ''}
     ${store.mode === 'demo' ? `<div class="banner warn">Tryb demo – dane tylko na tym urządzeniu.</div>` : ''}
     <section class="feat">
       <a class="feat-top" href="#/t/${esc(cur.code)}">
@@ -618,6 +625,16 @@ function qConv(q) {
   return `≈ ${money(qValue(q) * S.trip.rate, 'PLN')} · kurs ${fmtRate(S.trip.rate)}`;
 }
 function qClass(q) { const n = qText(q).length; return (n > 9 ? 'xlong' : n > 6 ? 'long' : '') + (q.amount ? '' : ' zero'); }
+function qDateChip(q) {
+  const d = q.date || todayISO(), today = d === todayISO();
+  return `<label class="datechip qd ${today ? '' : 'past'}">${ico.cal}<span id="q-date-txt">${today ? 'Dziś' : dayShort(d)}</span><input id="q-date" type="date" value="${esc(d)}" max="${todayISO()}" data-change="q-date" aria-label="Data wydatku"></label>`;
+}
+function dayShort(iso) {
+  const d = new Date(iso + 'T12:00:00');
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (iso === new Date(y.getTime() - y.getTimezoneOffset() * 60000).toISOString().slice(0, 10)) return 'Wczoraj';
+  return d.toLocaleDateString('pl-PL', { weekday: 'short' }).replace('.', '') + ' ' + fmtDay(iso);
+}
 function qUpdate() {
   const q = S.q, el = $('#q-amount');
   if (!q || !el) return;
@@ -661,7 +678,7 @@ function viewQuick() {
     ${foreign() !== 'PLN' ? `<div class="seg">
       <button class="${q.currency === foreign() ? 'on' : ''}" data-act="qcur" data-v="${esc(foreign())}">${esc(sym(foreign()))}&nbsp; ${esc(foreign() === 'EUR' ? 'Euro' : foreign())}</button>
       <button class="${q.currency === 'PLN' ? 'on' : ''}" data-act="qcur" data-v="PLN">zł&nbsp; Złotówki</button></div>` : ''}
-    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="c" id="q-conv">${qConv(q)}</div></div>
+    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="crow"><span class="c" id="q-conv">${qConv(q)}</span>${qDateChip(q)}</div></div>
     <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('')}</div>
     <div class="keypad q">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map((x) => `<button data-act="qkey" data-k="${x}">${x}</button>`).join('')}<button data-act="qkey" data-k="del" aria-label="Usuń cyfrę">${ico.bksp}</button></div>
     <div class="qcats">${quickTiles(t).map((c) => { const k = iconKey({ category: c }); return `<button class="qcat" data-act="qcat" data-v="${esc(c)}" style="--h:${hue(k)}">${iconSvg(k, 24, 'currentColor')}<span>${esc(c)}</span></button>`; }).join('')}
@@ -684,11 +701,11 @@ function quickSave(cat) {
   if (!(amount > 0)) { toast('Najpierw wpisz kwotę'); return; }
   const id = newId();
   store.addExpense(t.id, { id, amount, currency: q.currency, type: 'shared', payer: q.payer, recipient: null, splitAmong: null, shares: null,
-    category: cat, desc: cat, note: '', date: todayISO(), createdAt: Date.now(), createdBy: S.uid }).catch(fail);
+    category: cat, desc: cat, note: '', date: q.date || todayISO(), createdAt: Date.now(), createdBy: S.uid }).catch(fail);
   ls.set('lastCur:' + t.id, q.currency);
   q.amount = ''; qUpdate();
   if (navigator.vibrate) navigator.vibrate(20);
-  undoToast(`${cat} · ${money(amount, q.currency)}`, `Zapisano · ${mName(q.payer)} · po równo`, id);
+  undoToast(`${cat} · ${money(amount, q.currency)}`, `Zapisano · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id);
 }
 function addWithCat(cat) {
   if (!S.trip || !isOpen()) return;
@@ -1009,8 +1026,8 @@ function viewSettings() {
     </div>` : ''}
     <div class="label">Aplikacja</div>
     <div class="list">
-      <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
-      ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">${S.update ? `Dostępna wersja ${esc(S.update)} – pobierz APK` : S.apkHint ? `Aktualna. Nowe widżety w APK ${esc(S.apkHint.tag)}` : S.updateReady ? `Wersja ${esc(S.updateReady.v)} gotowa – uruchom ponownie` : 'Nowe wersje instalują się same, bez ponownej instalacji'}</span></span>${ico.chev}</button>` : ''}
+      <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD}${S.apkVer && S.apkVer !== '1.' + APP_BUILD ? ` · APK ${esc(S.apkVer)}` : ''} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
+      ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">${S.update ? `Dostępna wersja ${esc(S.update)} – pobierz APK` : S.apkHint ? `Aktualna ✓ · opcjonalnie nowsze widżety (APK ${esc(S.apkHint.tag)})` : S.updateReady ? `Wersja ${esc(S.updateReady.v)} gotowa – uruchom ponownie` : 'Nowe wersje instalują się same, bez ponownej instalacji'}</span></span>${ico.chev}</button>` : ''}
       ${isNative ? `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Pobierz najnowszą wersję</span>${ico.chev}</a>` : `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Aplikacja na Androida (APK)</span>${ico.chev}</a>`}
     </div>
   </main>${navbar('settings')}`;
@@ -1822,7 +1839,7 @@ const actions = {
   qcur: (el) => { S.q.currency = el.dataset.v; render(); },
   qpayer: (el) => { S.q.payer = el.dataset.id; document.querySelectorAll('[data-act="qpayer"]').forEach((b) => b.classList.toggle('on', b.dataset.id === el.dataset.id)); },
   qcat: (el) => quickSave(el.dataset.v),
-  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; renderAdd(); openPicker('cat'); } },
+  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
   undo: (el) => { store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); $('#utoast')?.classList.remove('show'); toast('Cofnięto'); },
   member: (el) => { S.msheet = el.dataset.id; renderMemberSheet(); },
   'msheet-close': () => { S.msheet = null; closePicker(); },
@@ -1934,6 +1951,14 @@ function resetTripPhotos(id) {
 function setCover(cover) { store.updateTrip(S.trip.id, { cover }).then(() => toast('Zmieniono okładkę')).catch(fail); }
 
 const changes = {
+  'q-date': (el) => {
+    const v = el.value || todayISO();
+    S.q.date = v > todayISO() ? todayISO() : v;
+    const lab = el.closest('.datechip'), t = $('#q-date-txt');
+    if (t) t.textContent = S.q.date === todayISO() ? 'Dziś' : dayShort(S.q.date);
+    if (lab) lab.classList.toggle('past', S.q.date !== todayISO());
+    if (S.q.date !== todayISO()) toast('Kolejne wydatki zapiszą się z datą ' + fmtDate(S.q.date), 3000);
+  },
   'nt-title': (el) => { S.newTrip.title = el.value; },
   'nt-place': (el) => { S.newTrip.place = el.value; },
   'nt-country': (el) => { S.newTrip.country = el.value; S.newTrip.currency = countryCurrency(el.value); S.newTrip.title = $('#nt-title').value; render(); },
@@ -2150,7 +2175,7 @@ async function checkUpdate(force = false) {
   updBusy = true;
   try {
     const U = UPD();
-    if (U) { try { await U.notifyAppReady(); } catch (e) {} }
+    if (U) { try { await U.notifyAppReady(); } catch (e) {} try { const c = await U.current(); S.apkVer = c && c.native; } catch (e) {} }
     let rel = ls.get('updRel', null);
     if (force || !updFetched || !rel || Date.now() - ls.get('updCheck', 0) > 20 * 60e3) {
       try {
