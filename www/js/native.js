@@ -3,6 +3,14 @@ import { Capacitor, registerPlugin, App } from '../vendor/capacitor.js';
 
 export const isNative = Capacitor.isNativePlatform();
 const Widget = isNative ? registerPlugin('WidgetBridge') : null;
+/** Aktualizacje ekranów bez reinstalacji (@capgo/capacitor-updater). */
+export const Updater = isNative ? registerPlugin('CapacitorUpdater') : null;
+
+/** Poziom kodu natywnego w zainstalowanym APK (0 = nieznany). */
+export async function nativeLevel() {
+  if (!Widget) return 0;
+  try { return Number((await Widget.nativeLevel()).level) || 0; } catch (e) { return 0; }
+}
 
 export function updateWidget(data) {
   if (!Widget) return;

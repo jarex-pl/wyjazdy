@@ -1,7 +1,7 @@
 import { createStore, newId } from './store.js';
 import { computeBalances, settle, toPLN, round2, totalWeight, memberWeight } from './calc.js';
 import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor } from './data.js';
-import { isNative, updateWidget, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
+import { isNative, Updater, nativeLevel, updateWidget, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
 import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
 import { artSvg, tripPhoto, findPhoto, creditHtml, fileToCoverData } from './cover.js';
@@ -2162,11 +2162,9 @@ onBackButton(() => {
 /* Aktualizacje: nowa wersja ekranu pobiera się sama w tle (web.zip z GitHub Releases)
    i uruchamia przy następnym otwarciu – bez reinstalacji. Nowy APK jest potrzebny
    tylko wtedy, gdy zmienił się kod natywny (widżety itp.). */
-const UPD = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.CapacitorUpdater) || null;
-async function nativeLevel() {
-  const W = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Widget;
-  try { return W && W.nativeLevel ? Number((await W.nativeLevel()).level) || 0 : 0; } catch (e) { return 0; }
-}
+const UPD = () => Updater;
+// Potwierdź od razu, że ta wersja ekranów działa (inaczej po 15 s wraca poprzednia).
+if (Updater) Updater.notifyAppReady().catch(() => {});
 let updBusy = false, updFetched = false;
 const APP_START = Date.now();
 function appBusy() {
@@ -2191,7 +2189,9 @@ if (isNative && APP_BUILD) {
 /* native:N – najstarszy APK, na którym działa nowy kod ekranów (pobiera się sam, bez reinstalacji),
    apk:M  – poziom najnowszego APK; gdy nasz jest niższy, pokazujemy „Pobierz” (np. nowe widżety). */
 async function checkUpdate(force = false) {
-  if (!isNative || !APP_BUILD || updBusy) return;
+  if (!isNative || !APP_BUILD) return;
+  if (updBusy) { if (force) toast('Sprawdzam aktualizacje…'); return; }
+  if (force) toast('Sprawdzam aktualizacje…', 1500);
   updBusy = true;
   try {
     const U = UPD();
@@ -2233,6 +2233,7 @@ async function checkUpdate(force = false) {
       if (force || (Date.now() - APP_START < 8000 && !appBusy())) applyUpdate(force);
     } else {
       S.update = tag;
+      if (force) toast(`Wersja ${tag} wymaga instalacji APK – stuknij „Pobierz najnowszą wersję”`, 4500);
     }
     scheduleRender();
   } catch (e) {
