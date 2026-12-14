@@ -779,7 +779,7 @@ function groupByDay(list) {
 function expenseSub(e) {
   const type = e.type || 'shared';
   if (type === 'loan') return `Pożyczka: ${esc(mName(e.payer))} → ${esc(mName(e.recipient))}`;
-  if (type === 'transfer') return `<span class="to-name">${esc(mName(e.recipient))}</span> · oddane`;
+  if (type === 'transfer') return `<span class="to-name">${esc(mName(e.recipient))}</span>`;
   if (e.shares) return `${esc(mName(e.payer))} · indywidualnie`;
   const all = (S.trip.members || []).length;
   const n = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong.length : all;
@@ -801,7 +801,7 @@ function expenseRow(e) {
   <button class="exp" data-act="edit" data-id="${esc(e.id)}">
     <span class="ei" style="--h:${hue(k)}">${iconSvg(k, 21, 'currentColor')}</span>
     <span class="grow"><span class="t">${title} ${badge}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
-    <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}</span>
+    <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}${e.type === 'transfer' ? '<em class="badge settle">ROZLICZENIE</em>' : ''}</span>
   </button>`;
 }
 function viewExpenses() {
