@@ -1489,7 +1489,7 @@ function pushWidget() {
     style: ls.get('wstyle', 'navy'), code: t.id, title: t.title, closed: t.status === 'closed' || settledNow(), settled: settledNow(),
     all: allForWidget(t),
     foreign: foreign(), foreignSym: sym(foreign()),
-    balanceLabel: settledNow() ? '' : me ? 'Twój bilans' : 'Koszt wyjazdu',
+    balanceLabel: me ? 'Twój bilans' : 'Koszt wyjazdu',
     balanceText: settledNow() ? '✓ Rozliczone' : me ? signed(bal) + ' zł' : fmt(b.total) + ' zł',
     balanceSign: settledNow() ? 'pos' : me ? (bal > 0.009 ? 'pos' : bal < -0.009 ? 'neg' : 'zero') : 'zero',
     balanceHint: settledNow() ? 'Nikt nikomu nic nie jest winien' : widgetHint(me, bal),
