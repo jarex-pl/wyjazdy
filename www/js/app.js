@@ -2222,7 +2222,9 @@ async function checkUpdate(force = false) {
         if (r.ok) {
           const j = await r.json();
           const zip = (j.assets || []).find((x) => x.name === 'web.zip');
-          rel = { tag: j.tag_name, body: j.body || '', zip: zip ? zip.browser_download_url : '' };
+          // Suma kontrolna SHA-256 paczki – wymagana przez moduł aktualizacji (bez niej odmawia pobrania).
+          const sha = (zip && /^sha256:[0-9a-f]{64}$/i.test(zip.digest || '') ? zip.digest.slice(7) : ((j.body || '').match(/sha256:([0-9a-f]{64})/i) || [])[1] || '').toLowerCase();
+          rel = { tag: j.tag_name, body: j.body || '', zip: zip ? zip.browser_download_url : '', sha };
           ls.set('updRel', rel); ls.set('updCheck', Date.now()); updFetched = true;
         }
       } catch (e) {}
@@ -2243,9 +2245,10 @@ async function checkUpdate(force = false) {
       return;
     }
     if (U && rel.zip && webMin && have >= webMin) {
+      if (!rel.sha) { if (force) toast('Spróbuj za chwilę – brak sumy kontrolnej paczki'); return; }
       let b = null;
-      try { const l = await U.list(); b = (l.bundles || []).find((x) => x.version === String(n) && x.status !== 'error'); } catch (e) {}
-      if (!b) { if (force) toast('Pobieram nową wersję…'); b = await U.download({ url: rel.zip, version: String(n) }); }
+      try { const l = await U.list(); b = (l.bundles || []).find((x) => x.version === String(n) && (x.status === 'pending' || x.status === 'success')); } catch (e) {}
+      if (!b) { if (force) toast('Pobieram nową wersję…'); b = await U.download({ url: rel.zip, version: String(n), checksum: rel.sha || '' }); }
       await U.next({ id: b.id });
       S.updateReady = { v: '1.' + n, id: b.id };
       // Nowe ekrany włączamy po cichu: od razu na starcie albo gdy aplikacja schowa się w tle.
@@ -2257,7 +2260,8 @@ async function checkUpdate(force = false) {
     scheduleRender();
   } catch (e) {
     console.error(e);
-    if (force) toast('Nie udało się pobrać aktualizacji');
+    S.updErr = String((e && (e.message || e.errorMessage)) || e).slice(0, 120);
+    if (force) toast('Nie udało się pobrać aktualizacji – aplikacja działa dalej normalnie. ' + S.updErr, 6000);
   } finally { updBusy = false; }
 }
 checkUpdate();
