@@ -136,7 +136,8 @@ function peopleLabel(t) {
 }
 const unitLabel = (w) => (w === 2 ? 'Na parę' : w === 1 ? 'Na osobę' : `Na ${w} os.`);
 function shareCells(t, total) {
-  const ws = [...new Set((t.members || []).map(memberWeight))].sort((a, c) => c - a).slice(0, 2);
+  const top = [...new Set((t.members || []).map(memberWeight))].sort((a, c) => c - a).find((w) => w > 1);
+  const ws = top ? [top, 1] : [1]; // np. „Na parę” i zawsze „Na osobę”
   const per = total / (totalWeight(t) || 1);
   return ws.map((w) => `<div><span>${unitLabel(w)}</span><b>${fmt0(per * w)} zł</b></div>`).join('');
 }
@@ -767,6 +768,14 @@ function expenseSub(e) {
   const n = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong.length : all;
   return `${esc(mName(e.payer))} · ${n === all ? 'po równo' : 'dla ' + n + ' z ' + all}`;
 }
+/** Kwota na 1 osobę przy wspólnym wydatku dzielonym po równo (para liczy się jako 2 osoby). */
+function perPerson(e) {
+  if ((e.type || 'shared') !== 'shared' || e.shares) return null;
+  const ms = S.trip.members || [];
+  const ids = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong : ms.map((m) => m.id);
+  const W = ms.filter((m) => ids.includes(m.id)).reduce((a, m) => a + memberWeight(m), 0);
+  return W > 1 ? e.amount / W : null;
+}
 function expenseRow(e) {
   const k = iconKey(e);
   const badge = e.type === 'loan' ? '<span class="badge loan">POŻYCZKA</span>' : e.type === 'transfer' ? '<span class="badge ok">ZWROT</span>' : '';
@@ -774,7 +783,7 @@ function expenseRow(e) {
   <button class="exp" data-act="edit" data-id="${esc(e.id)}">
     <span class="ei" style="--h:${hue(k)}">${iconSvg(k, 21, 'currentColor')}</span>
     <span class="grow"><span class="t">${esc(e.desc || e.category || 'Wydatek')} ${badge}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
-    <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}</span>
+    <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}</span>
   </button>`;
 }
 function viewExpenses() {
