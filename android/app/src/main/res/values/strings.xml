@@ -12,4 +12,6 @@
     <string name="widget_owe_desc">Kto komu oddaje pieniądze</string>
     <string name="widget_trip_name">Wyjazd ze zdjęciem</string>
     <string name="widget_trip_desc">Zdjęcie miejsca, wydatki, koszt na osobę i Twój bilans</string>
+    <string name="widget_expenses_name">Wszystkie wydatki</string>
+    <string name="widget_expenses_desc">Przewijana lista wszystkich wydatków wyjazdu</string>
 </resources>

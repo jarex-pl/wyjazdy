@@ -152,6 +152,9 @@ function forgetTrip(code) {
   if (ls.get('lastTrip', null) === code) { const h = ls.get('history', []); ls.set('lastTrip', h[0] ? h[0].code : null); }
   delete PH.res['hist:' + code];
 }
+/** Czy można dodawać wydatki: wyjazd otwarty i jeszcze nie rozliczony (albo ktoś świadomie odblokował). */
+function settledNow() { return !!(S.trip && isSettled(S.trip, S.expenses)); }
+function canAdd() { return isOpen() && (!settledNow() || S.addUnlocked === (S.trip && S.trip.id)); }
 /** Wszyscy oddali, co mieli oddać (w zł albo osobno w każdej walucie). */
 function isSettled(t, exps) {
   if (!exps.some((e) => (e.type || 'shared') !== 'transfer')) return false;
@@ -192,7 +195,7 @@ function rememberTrip(t) {
 function parseHash() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 't' && p[1]) return { name: 'trip', code: decodeURIComponent(p[1]).toUpperCase(), sub: p[2] || '' };
-  if (p[0] === 'reports') { const code = ls.get('lastTrip', null); return { name: 'reports', code }; }
+  if (p[0] === 'reports') { const code = S.repCode || ls.get('leadTrip', null) || ls.get('lastTrip', null); return { name: 'reports', code }; }
   if (p[0] === 'settings') return { name: 'settings' };
   if (p[0] === 'new') return { name: 'new' };
   return { name: 'home' };
@@ -350,7 +353,7 @@ function pageHead(title, right = '') {
     ${title ? `<div class="phead"><h1><span class="sub">${esc(S.trip.title)}</span>${title}</h1></div>` : `<div class="phead"><span class="sub" style="font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)">${esc(S.trip.title)} · Rozliczenie</span></div>`}`;
 }
 function quickAdd(compact) {
-  if (!isOpen()) return '';
+  if (!canAdd()) return '';
   const f = foreign();
   if (f === 'PLN') return `<button class="btn gold big" data-act="add" data-cur="PLN"><span class="pl">+</span> Dodaj wydatek</button>`;
   return `<div class="quick2 ${compact ? 'sm' : ''}"><button class="btn gold" data-act="add" data-cur="foreign"><span class="pl">+</span> ${f === 'EUR' ? 'Euro' : esc(f)}</button><button class="btn outline" data-act="add" data-cur="PLN"><span class="pl">+</span> Złotówki</button></div>`;
@@ -426,7 +429,7 @@ function viewHome() {
         <span><small>Wydatki</small><b>${cur.total != null ? fmt0(cur.total) + ' zł' : '—'}</b></span>
         <span><small>Na osobę</small><b>${cur.total != null && cur.people ? fmt0(cur.total / cur.people) + ' zł' : '—'}</b></span>
       </a>
-      <a class="btn primary big" href="#/t/${esc(cur.code)}">${cur.status === 'closed' ? 'Otwórz wyjazd' : `${ico.plus} Dodaj wydatek`}</a>
+      <a class="btn primary big" href="#/t/${esc(cur.code)}">${isDone(cur) ? 'Otwórz wyjazd' : `${ico.plus} Dodaj wydatek`}</a>
     </section>
     <div class="sec-title">Moje wyjazdy <span class="muted small">${hist.length}</span></div>
     <div class="seg" role="group" aria-label="Filtr wyjazdów">${tab('all', 'Wszystkie')}${tab('open', 'W trakcie')}${tab('closed', 'Rozliczone')}</div>
@@ -628,8 +631,9 @@ function viewQuick() {
   const head = `<header class="qtop"><a class="ibtn plain" href="#/" aria-label="Start">${ico.back}</a>
       <div class="grow"><b class="qtitle">${flagImg(t.country)} ${esc(t.title)}</b>
         <span class="qsub">${esc(peopleLabel(t))}${me ? ` · <a href="#/t/${esc(t.id)}/settle">Twój bilans <b class="${my > 0.009 ? 'pos-t' : my < -0.009 ? 'neg-t' : ''}">${signed(my)}${NB}zł</b></a>` : ''}</span></div></header>`;
-  if (!isOpen()) return `<main class="page qa tab-pad">${head}<div class="banner ok">${ico.check}<span><b>Wyjazd rozliczony.</b> Nie można już dodawać wydatków.</span></div>
+  if (!isOpen()) return `<main class="page qa tab-pad">${head}<div class="banner ok">${ico.check}<span><b>Wyjazd zakończony.</b> Nie można już dodawać wydatków.</span></div>
     <div class="closed-note"><a class="btn primary" href="#/t/${esc(t.id)}/settle">Zobacz rozliczenie</a></div></main>${tripTabs('')}`;
+  if (!canAdd()) return `<main class="page qa tab-pad">${head}${lockedBanner(true)}</main>${tripTabs('')}`;
   const q = qState();
   return `
   <main class="page qa tab-pad">
@@ -709,7 +713,7 @@ function viewDashboard() {
         <div class="meta"><span>${people} ${people < 5 && people > 1 ? 'osoby' : people === 1 ? 'osoba' : 'osób'}</span><a class="faces" href="#/t/${esc(t.id)}/edit" aria-label="Osoby">${(t.members || []).slice(0, 5).map((m) => avatar(m.id, 'sm')).join('')}</a></div>
       </div>
     </div>
-    ${!isOpen() ? `<div class="banner ok">${ico.check}<span><b>Wyjazd rozliczony.</b> Tylko do odczytu.</span></div>` : ''}
+    ${!isOpen() ? `<div class="banner ok">${ico.check}<span><b>Wyjazd zakończony.</b> Tylko do odczytu.</span></div>` : !canAdd() ? lockedBanner() : ''}
     ${me ? `<a class="bal" href="#/t/${esc(t.id)}/settle">
       <span class="lbl">Twój bilans <span>Rozliczenie ›</span></span>
       <div class="big ${myBal < -0.009 ? 'neg' : 'pos'}">${signed(myBal)}<small>zł</small></div>
@@ -929,7 +933,7 @@ function viewReportsNav() {
   return `
   <main class="page nav-pad">
     <header class="topbar left"><h1>Raport</h1></header>
-    ${hist.length > 1 ? `<select class="input" data-change="rep-trip" aria-label="Wyjazd">${hist.map((h) => `<option value="${esc(h.code)}" ${h.code === S.trip.id ? 'selected' : ''}>${esc(h.title)}</option>`).join('')}</select>` : `<div class="label">${esc(S.trip.title)}</div>`}
+    ${hist.length > 1 ? `<div class="rep-trips" role="group" aria-label="Wybierz wyjazd">${[...hist].sort((a, b) => (b.code === leadCode()) - (a.code === leadCode())).map((h) => `<button class="${h.code === S.trip.id ? 'on' : ''}" data-act="rep-pick" data-code="${esc(h.code)}">${h.code === leadCode() ? '<i>★</i>' : ''}${flagImg(h.country)}<span>${esc(h.title)}</span></button>`).join('')}</div>` : `<div class="label">${esc(S.trip.title)}</div>`}
     ${reportBody()}
   </main>${navbar('reports')}`;
 }
@@ -1104,8 +1108,19 @@ function drawQr() {
 }
 
 // ============================================================ dodawanie wydatku
+function lockedBanner(big) {
+  const t = S.trip;
+  return `<section class="locked ${big ? 'big' : ''}">
+    <span class="okc">${ico.check}</span>
+    <b>Wyjazd rozliczony</b>
+    <span>Wszyscy oddali, co mieli oddać – dodawanie wydatków jest zablokowane.</span>
+    ${big ? `<a class="btn primary" href="#/t/${esc(t.id)}/settle">Zobacz rozliczenie</a>` : ''}
+    <button class="link" data-act="unlock-add">Zapomnieliście o wydatku? Dodaj mimo to</button>
+  </section>`;
+}
 function openAdd(currency) {
   if (!S.trip || !isOpen()) return;
+  if (!canAdd()) { toast('Wyjazd rozliczony – dodawanie zablokowane'); return; }
   const me = meId(), t = S.trip;
   const cur = currency === 'foreign' ? foreign() : currency || ls.get('lastCur:' + t.id, foreign());
   S.add = {
@@ -1321,6 +1336,18 @@ function widgetPhoto(t) {
   const p = PH.res['trip:' + t.id + ':' + coverSig(t)];
   return p && p.src && /^https:/.test(p.src) ? { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') } : {};
 }
+/** Wszystkie wydatki do przewijanego widżetu (najnowsze na górze). */
+function allForWidget(t) {
+  const list = S.expenses.slice().sort((a, c) => (c.date || '').localeCompare(a.date || '') || (c.createdAt || 0) - (a.createdAt || 0)).slice(0, 300);
+  return list.map((e) => {
+    const tr = e.type === 'transfer';
+    return {
+      t: tr ? `${mNameFull(e.payer)} → ${mNameFull(e.recipient)}` : (e.desc || e.category || 'Wydatek'),
+      s: [e.date ? fmtDate(e.date) : '', tr ? 'zwrot' : mNameFull(e.payer)].filter(Boolean).join(' · '),
+      a: money(e.amount, e.currency), c: tr ? 'transfer' : (e.category || e.desc || ''), tr
+    };
+  });
+}
 function pushWidget() {
   const t = S.trip;
   if (!t) return;
@@ -1331,12 +1358,13 @@ function pushWidget() {
     .sort((a, c) => (c.date || '').localeCompare(a.date || '') || (c.createdAt || 0) - (a.createdAt || 0)).slice(0, 5)
     .map((e) => ({ t: `${e.desc || e.category || 'Wydatek'} · ${mNameFull(e.payer)}`, a: money(e.amount, e.currency) }));
   S.widgetData = {
-    style: ls.get('wstyle', 'navy'), code: t.id, title: t.title, closed: t.status === 'closed',
+    style: ls.get('wstyle', 'navy'), code: t.id, title: t.title, closed: t.status === 'closed' || settledNow(), settled: settledNow(),
+    all: allForWidget(t),
     foreign: foreign(), foreignSym: sym(foreign()),
     balanceLabel: me ? 'Twój bilans' : 'Koszt wyjazdu',
     balanceText: me ? signed(bal) + ' zł' : fmt(b.total) + ' zł',
     balanceSign: me ? (bal > 0.009 ? 'pos' : bal < -0.009 ? 'neg' : 'zero') : 'zero',
-    balanceHint: me ? (bal > 0.009 ? 'Inni oddadzą Ci tę kwotę' : bal < -0.009 ? 'Tyle musisz oddać' : 'Jesteś na zero') : '',
+    balanceHint: settledNow() ? 'Wyjazd rozliczony ✓ – wszyscy oddali' : me ? (bal > 0.009 ? 'Inni oddadzą Ci tę kwotę' : bal < -0.009 ? 'Tyle musisz oddać' : 'Jesteś na zero') : '',
     recent, owe: oweData(b, me),
     totalText: fmt0(b.total) + ' zł', perPersonText: fmt0(b.total / (totalWeight(t) || 1)) + ' zł',
     subtitle: [countryName(t.country), tripDates(), peopleLabel(t)].filter(Boolean).join(' · '),
@@ -1472,6 +1500,7 @@ const actions = {
   },
   'set-lead': (el) => {
     const code = el.dataset.code;
+    S.repCode = null;
     ls.set('leadTrip', code); setWidgetLead(code); closePicker(); render();
     const h = ls.get('history', []).find((x) => x.code === code);
     toast(`Wiodący wyjazd: ${h ? h.title : code}${isNative ? ' · widżety pokazują go teraz' : ''}`, 3500);
@@ -1545,6 +1574,11 @@ const actions = {
   filter: (el) => { S.filter = el.dataset.v; render(); },
   'settle-mode': (el) => { S.settleMode = el.dataset.v === 'pln' ? 'pln' : 'split'; render(); },
   add: (el) => openAdd(el && el.dataset ? el.dataset.cur : undefined),
+  'rep-pick': (el) => { S.repCode = el.dataset.code; onRoute(); },
+  'unlock-add': () => {
+    if (!confirm('Wyjazd jest rozliczony. Dodać nowy wydatek mimo to?\n\nPo dodaniu trzeba będzie rozliczyć się jeszcze raz.')) return;
+    S.addUnlocked = S.trip.id; render();
+  },
   'skip-me-off': () => { S.skipMe = false; render(); },
   edit: (el) => openEdit(el.dataset.id),
   'copy-amt': (el) => copyText(el.dataset.v, 'Skopiowano kwotę ' + el.dataset.v),
@@ -1810,7 +1844,7 @@ const changes = {
   'nt-place': (el) => { S.newTrip.place = el.value; },
   'nt-country': (el) => { S.newTrip.country = el.value; S.newTrip.currency = countryCurrency(el.value); S.newTrip.title = $('#nt-title').value; render(); },
   'nt-currency': (el) => { S.newTrip.currency = el.value; },
-  'rep-trip': (el) => { ls.set('lastTrip', el.value); onRoute(); },
+  'rep-trip': (el) => { S.repCode = el.value; onRoute(); },
   'add-desc': (el) => { S.add.desc = el.value; },
   'add-date': (el) => { S.add.date = el.value || todayISO(); const t = $('#add-date-txt'); if (t) t.textContent = S.add.date === todayISO() ? 'Dziś' : fmtDate(S.add.date); },
   'pk-share': (el) => { S.add.shares[el.dataset.id] = el.value; updateSharesLeft(); },
@@ -1953,6 +1987,7 @@ async function handleWidgetAction() {
   const last = wcode || leadCode() || ls.get('lastTrip', null);
   if (!last) { toast('Najpierw otwórz albo utwórz wyjazd'); return; }
   if (a === 'open') { if (S.route.code !== last) go('#/t/' + last + '/dash'); return; }
+  if (a === 'list') { go('#/t/' + last + '/expenses'); return; }
   if (a.startsWith('cat~')) {
     const cat = a.slice(4);
     if (S.route.code === last && S.trip) { addWithCat(cat); return; }

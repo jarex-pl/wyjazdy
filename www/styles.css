@@ -953,3 +953,23 @@ body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 
 .crop-zoom input { flex: 1; accent-color: var(--goldA); height: 32px; }
 .banner.mycover { flex-direction: column; align-items: stretch; gap: 10px; line-height: 1.4; }
 .xf-ok { --h: #16A34A; }
+
+/* rozliczony: dodawanie zablokowane */
+.locked { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 16px; border-radius: 18px;
+  background: var(--pos-l); border: 1px solid rgba(74,222,128,.35); }
+.locked.big { padding: 28px 18px; margin-top: 18px; gap: 10px; }
+.locked .okc { width: 46px; height: 46px; border-radius: 23px; display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(180deg, #2BD46B, #16A34A); box-shadow: 0 0 0 8px var(--pos-l); margin-bottom: 4px; }
+.locked b { font-size: 18px; font-weight: 800; color: var(--ink); }
+.locked > span { font-size: 14px; color: var(--soft); line-height: 1.45; }
+.locked .btn { margin-top: 6px; min-width: 220px; }
+.locked .link { margin-top: 4px; font-size: 13.5px; color: var(--muted); text-decoration: underline; background: none; border: 0; padding: 8px; }
+
+/* raporty: wybór wyjazdu (wiodący pierwszy) */
+.rep-trips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; margin: 0 -2px; }
+.rep-trips::-webkit-scrollbar { display: none; }
+.rep-trips button { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 21px;
+  border: 1px solid var(--fieldline); background: var(--card); color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+.rep-trips button.on { background: linear-gradient(180deg, var(--goldA), var(--goldB)); border-color: transparent; color: #fff; box-shadow: 0 6px 14px rgba(31,99,230,.3); }
+.rep-trips button i { font-style: normal; color: #FBBF24; }
+.rep-trips button.on i { color: #FFE08A; }

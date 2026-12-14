@@ -158,6 +158,61 @@ public final class WidgetUpdater {
         for (int id : oweIds) updateOwe(ctx, mgr, id);
         int[] tripIds = mgr.getAppWidgetIds(new ComponentName(ctx, TripWidget.class));
         for (int id : tripIds) updateTrip(ctx, mgr, id);
+        int[] expIds = mgr.getAppWidgetIds(new ComponentName(ctx, ExpensesWidget.class));
+        for (int id : expIds) updateExpenses(ctx, mgr, id);
+        if (expIds.length > 0) mgr.notifyAppWidgetViewDataChanged(expIds, R.id.ex_list);
+    }
+
+    /** Widżet „Wszystkie wydatki” – nagłówek + przewijana lista (dane z ExpensesWidgetService). */
+    static void updateExpenses(Context ctx, AppWidgetManager mgr, int widgetId) {
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_expenses);
+        JSONObject d = readData(ctx);
+        Style st = style(d);
+        bg(v, R.id.ex_root, st.bg);
+        v.setTextColor(R.id.ex_title, st.row);
+        v.setTextColor(R.id.ex_sub, st.label);
+        Intent svc = new Intent(ctx, ExpensesWidgetService.class);
+        svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+        svc.setData(android.net.Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME)));
+        v.setRemoteAdapter(R.id.ex_list, svc);
+        v.setEmptyView(R.id.ex_list, R.id.ex_empty);
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setAction("pl.jarex.wyjazdy.ACTION_LIST");
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String code = currentCode(ctx);
+        if (!code.isEmpty()) open.putExtra(EXTRA_ADD, "list|" + code);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+        v.setPendingIntentTemplate(R.id.ex_list, PendingIntent.getActivity(ctx, 501, open, flags));
+        v.setOnClickPendingIntent(R.id.ex_title, openApp(ctx, null, 502));
+        if (d == null) {
+            v.setTextViewText(R.id.ex_title, "Wydatki");
+            v.setTextViewText(R.id.ex_sub, "Otwórz aplikację i wybierz wyjazd");
+            v.setViewVisibility(R.id.ex_add, View.GONE);
+            v.setViewVisibility(R.id.ex_status, View.GONE);
+            mgr.updateAppWidget(widgetId, v);
+            return;
+        }
+        String sw = switchMark(ctx);
+        v.setTextViewText(R.id.ex_title, d.optString("title", "Wyjazd") + (sw.isEmpty() ? "" : "   " + sw));
+        if (!sw.isEmpty()) v.setOnClickPendingIntent(R.id.ex_title, switchIntent(ctx, 503));
+        JSONArray all = d.optJSONArray("all");
+        int n = all != null ? all.length() : 0;
+        v.setTextViewText(R.id.ex_sub, "Razem " + d.optString("totalText", "—") + "  ·  " + n + " " + (n == 1 ? "pozycja" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? "pozycje" : "pozycji"));
+        boolean closed = d.optBoolean("closed", false);
+        boolean settled = d.optBoolean("settled", false);
+        v.setViewVisibility(R.id.ex_status, closed || settled ? View.VISIBLE : View.GONE);
+        v.setTextViewText(R.id.ex_status, settled ? "✓  Wyjazd rozliczony – dodawanie zablokowane" : "✓  Wyjazd zakończony");
+        if (closed) {
+            v.setViewVisibility(R.id.ex_add, View.GONE);
+        } else {
+            String foreign = d.optString("foreign", "EUR");
+            v.setViewVisibility(R.id.ex_add, View.VISIBLE);
+            v.setInt(R.id.ex_add, "setBackgroundResource", st.btn1);
+            v.setTextColor(R.id.ex_add, st.btn1Text);
+            v.setTextViewText(R.id.ex_add, "PLN".equals(foreign) ? "+ zł" : "+ " + d.optString("foreignSym", "€"));
+            v.setOnClickPendingIntent(R.id.ex_add, quickAdd(ctx, "PLN".equals(foreign) ? "PLN" : "foreign", null, 504));
+        }
+        mgr.updateAppWidget(widgetId, v);
     }
 
     static File photoFile(Context ctx, String code) {
@@ -185,7 +240,7 @@ public final class WidgetUpdater {
         }
         boolean closed = d.optBoolean("closed", false);
         String mark = switchMark(ctx);
-        v.setTextViewText(R.id.trip_chip, (mark.isEmpty() ? "" : mark + "  ·  ") + (closed ? "ROZLICZONY" : "BIEŻĄCY WYJAZD"));
+        v.setTextViewText(R.id.trip_chip, (mark.isEmpty() ? "" : mark + "  ·  ") + (closed ? "✓ ROZLICZONY" : "BIEŻĄCY WYJAZD"));
         if (!mark.isEmpty()) v.setOnClickPendingIntent(R.id.trip_chip, switchIntent(ctx, 402));
         v.setTextViewText(R.id.trip_name, d.optString("title", "Wyjazd"));
         v.setTextViewText(R.id.trip_sub, d.optString("subtitle", ""));
