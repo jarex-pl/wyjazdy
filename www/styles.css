@@ -1036,3 +1036,4 @@ html.noanim .dlg, html.noanim .dlg-ov { transition: none; }
 .exp .s .to-name { color: var(--soft); font-weight: 600; }
 .badge.settle { color: var(--blue); }
 .exp .a em.badge { display: inline-block; font-style: normal; margin: 5px 0 1px; font-size: 9.5px; padding: 2px 6px; letter-spacing: .08em; }
+.seg-note { margin: 6px 4px 0; line-height: 1.4; }
