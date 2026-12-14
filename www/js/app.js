@@ -1157,7 +1157,11 @@ function openAdd(currency) {
 function openEdit(id) {
   const e = S.expenses.find((x) => x.id === id);
   if (!e) return;
-  if (!isOpen()) { toast('Wyjazd rozliczony – tylko podgląd'); return; }
+  if (!isOpen()) { toast('Wyjazd zakończony – tylko podgląd'); return; }
+  if (settledNow() && S.addUnlocked !== S.trip.id) {
+    if (!confirm('Wyjazd jest rozliczony – zmiana kwoty zmieni rozliczenie.\n\nZmienić mimo to? Wyjazd będzie oznaczony jako „Nierozliczony”, dopóki nie oddacie sobie różnicy.')) return;
+    S.addUnlocked = S.trip.id;
+  }
   const t = S.trip, type = e.type || 'shared';
   const among = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong : t.members.map((m) => m.id);
   S.add = {
@@ -1389,7 +1393,7 @@ function pushWidget() {
     style: ls.get('wstyle', 'navy'), code: t.id, title: t.title, closed: t.status === 'closed' || settledNow(), settled: settledNow(),
     all: allForWidget(t),
     foreign: foreign(), foreignSym: sym(foreign()),
-    balanceLabel: me ? 'Twój bilans' : 'Koszt wyjazdu',
+    balanceLabel: settledNow() ? '' : me ? 'Twój bilans' : 'Koszt wyjazdu',
     balanceText: settledNow() ? '✓ Rozliczone' : me ? signed(bal) + ' zł' : fmt(b.total) + ' zł',
     balanceSign: settledNow() ? 'pos' : me ? (bal > 0.009 ? 'pos' : bal < -0.009 ? 'neg' : 'zero') : 'zero',
     balanceHint: settledNow() ? 'Nikt nikomu nic nie jest winien' : widgetHint(me, bal),

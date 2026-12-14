@@ -195,7 +195,7 @@ public final class WidgetUpdater {
         if (!sw.isEmpty()) v.setOnClickPendingIntent(R.id.ex_title, switchIntent(ctx, 503));
         JSONArray all = d.optJSONArray("all");
         int n = all != null ? all.length() : 0;
-        v.setTextViewText(R.id.ex_sub, "Razem " + d.optString("totalText", "—") + "  ·  " + n + " " + (n == 1 ? "pozycja" : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? "pozycje" : "pozycji"));
+        v.setTextViewText(R.id.ex_sub, "Razem " + d.optString("totalText", "—"));
         boolean closed = d.optBoolean("closed", false);
         boolean settled = d.optBoolean("settled", false);
         v.setViewVisibility(R.id.ex_status, closed || settled ? View.VISIBLE : View.GONE);
@@ -322,7 +322,9 @@ public final class WidgetUpdater {
         String sw = switchMark(ctx);
         v.setTextViewText(R.id.trip_title, d.optString("title", "Wyjazd") + (sw.isEmpty() ? "" : "   " + sw));
         if (!sw.isEmpty()) v.setOnClickPendingIntent(R.id.trip_title, switchIntent(ctx, 103));
-        v.setTextViewText(R.id.balance_label, d.optString("balanceLabel", "Twój bilans"));
+        String blabel = d.optString("balanceLabel", "Twój bilans");
+        v.setTextViewText(R.id.balance_label, blabel);
+        v.setViewVisibility(R.id.balance_label, blabel.isEmpty() ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.balance_value, d.optString("balanceText", "0,00 zł"));
         String sign = d.optString("balanceSign", "zero");
         int color = "pos".equals(sign) ? st.pos : "neg".equals(sign) ? st.neg : st.value;
@@ -345,10 +347,7 @@ public final class WidgetUpdater {
             v.setOnClickPendingIntent(R.id.btn_pln, quickAdd(ctx, "PLN", null, 102));
         }
 
-        JSONArray all = d.optJSONArray("all");
-        int n = all != null ? all.length() : 0;
-        v.setViewVisibility(R.id.bal_head, View.VISIBLE);
-        v.setTextViewText(R.id.bal_head, n > 0 ? "Wydatki (" + n + ") – przewiń" : "Wydatki");
+        v.setViewVisibility(R.id.bal_head, View.GONE);
         mgr.updateAppWidget(widgetId, v);
     }
 
