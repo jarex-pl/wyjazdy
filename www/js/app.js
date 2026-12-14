@@ -148,9 +148,16 @@ function forgetTrip(code) {
   removeWidgetTrip(code);
   if (leadCode() === code) ls.set('leadTrip', null);
   ls.set('history', ls.get('history', []).filter((x) => x.code !== code));
-  ['me:', 'thumb:', 'thumbSig:', 'lastCur:'].forEach((k) => { try { localStorage.removeItem(k + code); } catch (e) {} });
+  ['me:', 'thumb:', 'thumbSig:', 'lastCur:', 'myCover:', 'myThumb:'].forEach((k) => { try { localStorage.removeItem(k + code); } catch (e) {} });
   if (ls.get('lastTrip', null) === code) { const h = ls.get('history', []); ls.set('lastTrip', h[0] ? h[0].code : null); }
   delete PH.res['hist:' + code];
+}
+/** Wszyscy oddali, co mieli oddać (w zł albo osobno w każdej walucie). */
+function isSettled(t, exps) {
+  if (!exps.some((e) => (e.type || 'shared') !== 'transfer')) return false;
+  if (!settle(computeBalances(t, exps).balance).length) return true;
+  const f = t.currency || 'EUR';
+  return f !== 'PLN' && !settle(computeBalances(t, exps, { currency: f }).balance).length && !settle(computeBalances(t, exps, { currency: 'PLN' }).balance).length;
 }
 function rememberTrip(t) {
   const h = ls.get('history', []);
@@ -167,6 +174,7 @@ function rememberTrip(t) {
     entry.total = bb.total;
     const me = ls.get('me:' + t.id, null);
     entry.my = me && bb.balance[me] != null ? round2(bb.balance[me]) : null;
+    entry.settled = isSettled(t, exps);
     const d = exps.map((e) => e.date).filter(Boolean).sort();
     entry.from = d[0] || null; entry.to = d[d.length - 1] || null;
   }
@@ -274,7 +282,9 @@ async function hydratePhotos() {
     PH.res[key] = null;
     let p = null;
     try {
-      if (key.startsWith('trip:') && S.trip) p = await tripPhoto(S.trip, 1280);
+      if (key.startsWith('trip:') && S.trip && myCover(S.trip.id)) p = { src: myCover(S.trip.id), own: true };
+      else if (key.startsWith('trip:') && S.trip) p = await tripPhoto(S.trip, 1280);
+      else if (key.startsWith('hist:') && ls.get('myThumb:' + key.split(':')[1], null)) p = { src: ls.get('myThumb:' + key.split(':')[1], null), own: true };
       else if (key.startsWith('hist:')) {
         const code = key.split(':')[1];
         const h = ls.get('history', []).find((x) => x.code === code);
@@ -299,7 +309,8 @@ async function hydratePhotos() {
     }
   }
 }
-const coverSig = (t) => { const c = t.cover || {}; return (c.type || 'auto') + ':' + (c.query || '') + ':' + (c.data ? c.data.length : 0); };
+const myCover = (id) => ls.get('myCover:' + id, null);
+const coverSig = (t) => { const c = t.cover || {}; const m = myCover(t.id); return (c.type || 'auto') + ':' + (c.query || '') + ':' + (c.data ? c.data.length : 0) + (m ? ':my' + m.length : ''); };
 function makeThumb(dataUrl, w) {
   return new Promise((res) => {
     const img = new Image();
@@ -357,9 +368,13 @@ function subTop(title, extra = '') {
 // ============================================================ ekrany
 function homeDates(h) { return h.from ? fmtDay(h.from) + (h.to && h.to !== h.from ? ' – ' + fmtDate(h.to) : '') : ''; }
 function homePeople(h) { return h.label || (h.people ? h.people + ' os.' : ''); }
+const isDone = (h) => h.status === 'closed' || !!h.settled;
 function statusPill(h) {
-  return h.status === 'closed' ? `<span class="pill ok">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 14, 3)} Rozliczony</span>`
-    : (h.my != null && h.my < -0.009) ? '<span class="pill warn">Do oddania</span>' : '<span class="pill blue">W trakcie</span>';
+  const ok = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 14, 3);
+  return h.status === 'closed' ? `<span class="pill ok">${ok} Zakończony</span>`
+    : h.settled ? `<span class="pill ok">${ok} Rozliczony</span>`
+    : (h.my != null && h.my < -0.009) ? '<span class="pill warn">Do oddania</span>'
+    : (h.my != null && h.my > 0.009) ? '<span class="pill blue">Do odebrania</span>' : '<span class="pill blue">W trakcie</span>';
 }
 function tripCard(h, i) {
   const meta = [homeDates(h), homePeople(h)].filter(Boolean);
@@ -387,7 +402,7 @@ function viewHome() {
   const upd = S.update;
   const f = S.homeFilter || 'all';
   const cur = hist.find((h) => h.code === leadCode()) || hist[0];
-  const list = hist.filter((h) => f === 'all' || (f === 'open' ? h.status !== 'closed' : h.status === 'closed'));
+  const list = hist.filter((h) => f === 'all' || (f === 'open' ? !isDone(h) : isDone(h)));
   const tab = (k, label) => `<button class="${f === k ? 'on' : ''}" data-act="home-filter" data-v="${k}" aria-pressed="${f === k}">${label}</button>`;
   return `
   <main class="page home nav-pad">
@@ -400,6 +415,7 @@ function viewHome() {
       <a class="feat-top" href="#/t/${esc(cur.code)}">
         ${photoBox('hist:' + cur.code, cur.country, 'feat-ph')}<div class="shade"></div>
           <span class="feat-tag">${cur.code === leadCode() ? '★ Wiodący wyjazd' : cur.status === 'closed' ? 'Ostatni wyjazd' : 'Bieżący wyjazd'}</span>
+          <span class="feat-status">${statusPill(cur)}</span>
           <svg class="feat-plane" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5Z" fill="#fff" transform="rotate(90 12 12)"/></svg>
           <span class="feat-in"><span class="feat-name">${flagImg(cur.country)}<b>${esc(cur.title)}</b></span>
             <span class="feat-sub">${esc([countryName(cur.country), homeDates(cur), homePeople(cur)].filter(Boolean).join(' · '))}</span></span>
@@ -802,7 +818,7 @@ function viewSettle() {
   const bAll = computeBalances(t, S.expenses);
   const done = S.expenses.filter((e) => e.type === 'transfer').sort((a, c) => (c.createdAt || 0) - (a.createdAt || 0));
   const allTr = settle(bAll.balance).length;
-  const settled = `<section class="xfer done"><div class="xf-ok">${ico.check}</div><b>Wszyscy są rozliczeni</b><span>Nikt nikomu nic nie oddaje.</span></section>`;
+  const settled = isSettled(t, S.expenses) ? '' : `<section class="xfer done"><div class="xf-ok">${ico.check}</div><b>Wszyscy są rozliczeni</b><span>Nikt nikomu nic nie oddaje.</span></section>`;
   let body = '';
   if (mode === 'split') {
     const bF = computeBalances(t, S.expenses, { currency: f }), trF = settle(bF.balance);
@@ -838,6 +854,7 @@ function viewSettle() {
       <button class="${mode === 'split' ? 'on' : ''}" data-act="settle-mode" data-v="split">Osobno ${esc(sym(f))} i zł</button>
       <button class="${mode === 'pln' ? 'on' : ''}" data-act="settle-mode" data-v="pln">Wszystko w zł</button>
     </div>` : ''}
+    ${isSettled(t, S.expenses) ? `<div class="banner ok settled-banner"><span class="okc">${ico.check}</span><span class="grow"><b>Wyjazd rozliczony</b><br>Wszyscy oddali, co mieli oddać.${isOpen() && isAdmin() ? ' Możesz go zakończyć niżej.' : ''}</span></div>` : ''}
     ${body}
     ${done.length ? `<div class="sec-title">Już oddane</div><div class="xlist">${done.map((e) => `
       <div class="paid-row">${avatar(e.payer, 'sm')}<span class="grow"><b>${esc(mNameFull(e.payer))} → ${esc(mNameFull(e.recipient))}</b><span>${fmtDate(e.date)}</span></span>
@@ -1029,19 +1046,20 @@ function viewEdit() {
   return `
   <main class="page">
     ${subTop('Ustawienia wyjazdu')}
-    ${admin ? `
     <div class="sec-title">Okładka</div>
     <section class="card">
       ${photoBox(ckey, t.country, 'coverbox')}</div>
+      ${myCover(t.id) ? `<div class="banner info mycover"><span><b>Masz własne zdjęcie</b> – widzisz je tylko Ty, inni widzą wspólne.</span><button class="btn sm" data-act="cover-my-reset">Wróć do wspólnego zdjęcia</button></div>` : ''}
       <div class="cover-pick">
-        <button class="${!c.type || c.type === 'place' ? 'on' : ''}" data-act="cover-auto">${ico.pin}Zdjęcie miejsca</button>
-        <label class="${c.type === 'photo' ? 'on' : ''}">${ico.photo}Własne<input type="file" accept="image/*" data-change="cover-file" hidden></label>
-        <button class="${c.type === 'art' ? 'on' : ''}" data-act="cover-art">${ico.brush}Rysunek</button>
+        ${admin ? `<button class="${!c.type || c.type === 'place' ? 'on' : ''}" data-act="cover-auto">${ico.pin}Zdjęcie miejsca</button>` : ''}
+        <label class="${c.type === 'photo' || myCover(t.id) ? 'on' : ''}">${ico.photo}Własne<input type="file" accept="image/*" data-change="cover-file" hidden></label>
+        ${admin ? `<button class="${c.type === 'art' ? 'on' : ''}" data-act="cover-art">${ico.brush}Rysunek</button>` : ''}
       </div>
-      <div class="row"><input id="cv-place" class="input" placeholder="Miejsce, np. Rimini" value="${esc(c.query || '')}" enterkeyhint="search" data-enter="cover-place"><button class="btn primary" style="flex:none" data-act="cover-place">Szukaj</button></div>
-      <p class="muted small">Puste pole = typowe zdjęcie kraju. Zdjęcia z Wikipedii (Wikimedia Commons).</p>
+      ${admin ? `<div class="row"><input id="cv-place" class="input" placeholder="Miejsce, np. Rimini" value="${esc(c.query || '')}" enterkeyhint="search" data-enter="cover-place"><button class="btn primary" style="flex:none" data-act="cover-place">Szukaj</button></div>
+      <p class="muted small">Puste pole = typowe zdjęcie kraju. Zdjęcia z Wikipedii (Wikimedia Commons). Własne zdjęcie możesz wykadrować i ustawić dla wszystkich albo tylko u siebie.</p>`
+      : '<p class="muted small">Własne zdjęcie ustawisz tylko u siebie – inni zostaną przy wspólnym.</p>'}
     </section>
-
+    ${admin ? `
     <div class="sec-title">Ustawienia wyjazdu</div>
     <section class="card">
       <label class="field-label" for="st-title">Nazwa</label>
@@ -1297,6 +1315,8 @@ function oweData(b, me) {
 }
 function widgetPhoto(t) {
   const c = t.cover || {};
+  const mt = ls.get('myThumb:' + t.id, null);
+  if (mt) return { photoKey: 'my:' + t.id + ':' + mt.length, photoData: mt.replace(/^data:image\/\w+;base64,/, '') };
   if (c.type === 'photo') { const th = ls.get('thumb:' + t.id, null); return th ? { photoKey: 'own:' + t.id + ':' + (c.data ? c.data.length : 0), photoData: th.replace(/^data:image\/\w+;base64,/, '') } : {}; }
   const p = PH.res['trip:' + t.id + ':' + coverSig(t)];
   return p && p.src && /^https:/.test(p.src) ? { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') } : {};
@@ -1533,6 +1553,7 @@ const actions = {
     if (!confirm(`${mNameFull(from)} oddał(a) ${money(amt, cur)} dla ${mNameFull(to)}?`)) return;
     store.addExpense(S.trip.id, { id: newId(), type: 'transfer', payer: from, recipient: to, amount: amt, currency: cur, desc: 'Zwrot', note: '', date: todayISO(), createdAt: Date.now(), createdBy: S.uid, splitAmong: null, shares: null, category: null }).catch(fail);
     toast('Oznaczono jako oddane');
+    setTimeout(() => { if (S.trip && isSettled(S.trip, S.expenses)) toast('Wszyscy rozliczeni ✓', 3500); }, 1500);
   },
   'undo-paid': (el) => { if (confirm('Cofnąć oznaczenie przelewu?')) store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); },
   'share-result': async () => {
@@ -1634,6 +1655,28 @@ const actions = {
     try { stopWatching(); await store.deleteTrip(code); forgetTrip(code); go('#/'); toast('Wyjazd usunięty'); }
     catch (e) { fail(e); watch(code); }
   },
+  'crop-cancel': () => closeCropper(),
+  'crop-save': async (el) => {
+    if (!S.crop || !S.trip) return;
+    const t = S.trip, data = cropResult();
+    const scope = el.dataset.scope;
+    closeCropper();
+    if (scope === 'all') {
+      setCover({ type: 'photo', data });
+    } else {
+      ls.set('myCover:' + t.id, data);
+      const th = await makeThumb(data, 640);
+      if (th) ls.set('myThumb:' + t.id, th);
+      resetTripPhotos(t.id); render(); scheduleWidget();
+      toast('Zdjęcie ustawione tylko u Ciebie');
+    }
+  },
+  'cover-my-reset': () => {
+    const id = S.trip.id;
+    try { localStorage.removeItem('myCover:' + id); localStorage.removeItem('myThumb:' + id); } catch (e) {}
+    resetTripPhotos(id); render(); scheduleWidget();
+    toast('Wróciłeś do wspólnego zdjęcia');
+  },
   'cover-auto': () => setCover({ type: 'place', query: ($('#cv-place')?.value || '').trim() }),
   'cover-place': () => { const q = ($('#cv-place')?.value || '').trim(); setCover({ type: 'place', query: q }); toast(q ? 'Szukam zdjęcia: ' + q : 'Typowe zdjęcie kraju'); },
   'cover-art': () => setCover({ type: 'art' }),
@@ -1678,6 +1721,88 @@ const actions = {
   'pk-among': (el) => { const a = S.add, id = el.dataset.id; a.among = a.among.includes(id) ? a.among.filter((x) => x !== id) : [...a.among, id]; renderPicker(); },
   'pk-rec': (el) => { S.add.recipient = el.dataset.id; closePicker(); renderAdd(); }
 };
+// ------------------------------------------------------------ kadrowanie zdjęcia okładki
+const CROP_W = 1280, CROP_H = 800;
+function openCropper(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    S.crop = { img, url, zoom: 1, x: 0, y: 0, ptrs: new Map(), pinch: null };
+    $('#picker-root').innerHTML = `<div class="overlay" data-act="crop-cancel"></div>
+    <div class="picker cropper" role="dialog" aria-modal="true" aria-label="Kadrowanie zdjęcia"><div class="grip"></div>
+      <h3>Wykadruj zdjęcie</h3>
+      <div class="crop-frame" id="crop-frame"><img id="crop-img" src="${url}" alt="" draggable="false"><div class="crop-grid"></div></div>
+      <div class="crop-zoom">${svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>', 20)}
+        <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Powiększenie">
+        ${svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>', 20)}</div>
+      <p class="muted small" style="text-align:center">Przesuń zdjęcie palcem, powiększ suwakiem albo dwoma palcami.</p>
+      ${isAdmin() ? `<button class="btn primary big" data-act="crop-save" data-scope="all">${ico.users} Ustaw dla wszystkich</button>` : ''}
+      <button class="btn ${isAdmin() ? '' : 'primary'} big" data-act="crop-save" data-scope="me">Tylko u mnie</button>
+      <button class="btn" data-act="crop-cancel">Anuluj</button>
+    </div>`;
+    setupCropper();
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Nie udało się wczytać zdjęcia'); };
+  img.src = url;
+}
+function cropGeom() {
+  const c = S.crop, fr = $('#crop-frame');
+  const W = fr.clientWidth, H = fr.clientHeight;
+  const base = Math.max(W / c.img.naturalWidth, H / c.img.naturalHeight);
+  const sc = base * c.zoom;
+  const iw = c.img.naturalWidth * sc, ih = c.img.naturalHeight * sc;
+  const mx = Math.max(0, (iw - W) / 2), my = Math.max(0, (ih - H) / 2);
+  c.x = Math.min(mx, Math.max(-mx, c.x)); c.y = Math.min(my, Math.max(-my, c.y));
+  return { W, H, sc, iw, ih, left: W / 2 + c.x - iw / 2, top: H / 2 + c.y - ih / 2 };
+}
+function drawCrop() {
+  if (!S.crop) return;
+  const g = cropGeom(), im = $('#crop-img');
+  if (!im) return;
+  im.style.width = g.iw + 'px'; im.style.height = g.ih + 'px';
+  im.style.transform = `translate(${g.left}px, ${g.top}px)`;
+}
+function setupCropper() {
+  const fr = $('#crop-frame'), zoom = $('#crop-zoom');
+  if (!fr || !S.crop) return;
+  const c = S.crop;
+  drawCrop();
+  zoom.addEventListener('input', () => { c.zoom = Number(zoom.value); drawCrop(); });
+  fr.addEventListener('pointerdown', (e) => { fr.setPointerCapture(e.pointerId); c.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.pinch = null; });
+  fr.addEventListener('pointermove', (e) => {
+    const prev = c.ptrs.get(e.pointerId);
+    if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    if (c.ptrs.size === 1) { c.x += cur.x - prev.x; c.y += cur.y - prev.y; }
+    c.ptrs.set(e.pointerId, cur);
+    if (c.ptrs.size === 2) {
+      const [a, b] = [...c.ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (c.pinch) { c.zoom = Math.min(4, Math.max(1, c.zoom * d / c.pinch)); zoom.value = c.zoom; }
+      c.pinch = d;
+    }
+    drawCrop();
+  });
+  const up = (e) => { c.ptrs.delete(e.pointerId); c.pinch = null; };
+  fr.addEventListener('pointerup', up); fr.addEventListener('pointercancel', up);
+  window.addEventListener('resize', drawCrop);
+}
+function cropResult() {
+  const c = S.crop, g = cropGeom();
+  const cv = document.createElement('canvas');
+  cv.width = CROP_W; cv.height = CROP_H;
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(c.img, -g.left / g.sc, -g.top / g.sc, g.W / g.sc, g.H / g.sc, 0, 0, CROP_W, CROP_H);
+  let q = 0.82, data = cv.toDataURL('image/jpeg', q);
+  while (data.length > 600000 && q > 0.4) { q -= 0.08; data = cv.toDataURL('image/jpeg', q); }
+  return data;
+}
+function closeCropper() { if (S.crop) { URL.revokeObjectURL(S.crop.url); S.crop = null; } closePicker(); }
+function resetTripPhotos(id) {
+  Object.keys(PH.res).forEach((k) => { if (k.startsWith('trip:' + id) || k === 'hist:' + id) delete PH.res[k]; });
+}
+
 function setCover(cover) { store.updateTrip(S.trip.id, { cover }).then(() => toast('Zmieniono okładkę')).catch(fail); }
 
 const changes = {
@@ -1689,11 +1814,10 @@ const changes = {
   'add-desc': (el) => { S.add.desc = el.value; },
   'add-date': (el) => { S.add.date = el.value || todayISO(); const t = $('#add-date-txt'); if (t) t.textContent = S.add.date === todayISO() ? 'Dziś' : fmtDate(S.add.date); },
   'pk-share': (el) => { S.add.shares[el.dataset.id] = el.value; updateSharesLeft(); },
-  'cover-file': async (el) => {
+  'cover-file': (el) => {
     const f = el.files && el.files[0];
-    if (!f) return;
-    toast('Przygotowuję zdjęcie…');
-    try { const data = await fileToCoverData(f); setCover({ type: 'photo', data }); } catch (e) { fail(e); }
+    el.value = '';
+    if (f) openCropper(f);
   },
   'member-photo': async (el) => {
     const f = el.files && el.files[0];
