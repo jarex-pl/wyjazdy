@@ -779,7 +779,7 @@ function groupByDay(list) {
 function expenseSub(e) {
   const type = e.type || 'shared';
   if (type === 'loan') return `Pożyczka: ${esc(mName(e.payer))} → ${esc(mName(e.recipient))}`;
-  if (type === 'transfer') return `${esc(mName(e.payer))} ${memberWeight(member(e.payer)) > 1 ? 'oddali' : 'oddał(a)'} → ${esc(mName(e.recipient))}`;
+  if (type === 'transfer') return `<span class="to-name">${esc(mName(e.recipient))}</span> · oddane`;
   if (e.shares) return `${esc(mName(e.payer))} · indywidualnie`;
   const all = (S.trip.members || []).length;
   const n = Array.isArray(e.splitAmong) && e.splitAmong.length ? e.splitAmong.length : all;
@@ -795,11 +795,12 @@ function perPerson(e) {
 }
 function expenseRow(e) {
   const k = iconKey(e);
-  const badge = e.type === 'loan' ? '<span class="badge loan">POŻYCZKA</span>' : e.type === 'transfer' ? '<span class="badge ok">ZWROT</span>' : '';
+  const badge = e.type === 'loan' ? '<span class="badge loan">POŻYCZKA</span>' : '';
+  const title = e.type === 'transfer' ? `${esc(mName(e.payer))} <span class="arr">→</span>` : esc(e.desc || e.category || 'Wydatek');
   return `
   <button class="exp" data-act="edit" data-id="${esc(e.id)}">
     <span class="ei" style="--h:${hue(k)}">${iconSvg(k, 21, 'currentColor')}</span>
-    <span class="grow"><span class="t">${esc(e.desc || e.category || 'Wydatek')} ${badge}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
+    <span class="grow"><span class="t">${title} ${badge}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
     <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}</span>
   </button>`;
 }
@@ -1373,7 +1374,7 @@ function saveAdd() {
   const mode = a.mode;
   closeAdd();
   if (navigator.vibrate) navigator.vibrate(20);
-  if (mode === 'add') { if (S.q) { S.q.amount = ''; qUpdate(); } undoToast(`${data.desc} · ${money(amount, data.currency)}`, `Zapisano · ${mName(data.payer)} · ${type === 'loan' ? 'pożyczka' : type === 'transfer' ? 'zwrot' : a.split === 'equal' ? 'po równo' : 'wybrany podział'}`, S.lastAddId); }
+  if (mode === 'add') { if (S.q) { S.q.amount = ''; qUpdate(); } undoToast(`${data.desc} · ${money(amount, data.currency)}`, `Zapisano · ${mName(data.payer)} · ${type === 'loan' ? 'pożyczka' : type === 'transfer' ? 'oddane' : a.split === 'equal' ? 'po równo' : 'wybrany podział'}`, S.lastAddId); }
   else toast('Zapisano zmiany');
 }
 
@@ -1451,8 +1452,8 @@ function allForWidget(t) {
   return list.map((e) => {
     const tr = e.type === 'transfer';
     return {
-      t: tr ? `${mNameFull(e.payer)} → ${mNameFull(e.recipient)}` : (e.desc || e.category || 'Wydatek'),
-      s: [e.date ? fmtDate(e.date) : '', tr ? 'zwrot' : mNameFull(e.payer)].filter(Boolean).join(' · '),
+      t: tr ? `${mNameFull(e.payer)} →` : (e.desc || e.category || 'Wydatek'),
+      s: tr ? `${mNameFull(e.recipient)} · oddane ${e.date ? fmtDate(e.date) : ''}`.trim() : [e.date ? fmtDate(e.date) : '', mNameFull(e.payer)].filter(Boolean).join(' · '),
       a: money(e.amount, e.currency), c: tr ? 'transfer' : (e.category || e.desc || ''), tr
     };
   });

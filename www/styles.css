@@ -1030,3 +1030,7 @@ html.noanim .dlg, html.noanim .dlg-ov { transition: none; }
 .datechip.qd { height: 30px; padding: 0 10px; font-size: 13px; gap: 5px; border-radius: 15px; color: var(--muted); }
 .datechip.qd svg { width: 15px; height: 15px; }
 .datechip.qd.past { color: var(--warn); background: var(--warn-l); border-color: rgba(252,211,77,.45); }
+
+/* oddane pieniądze w liście: kto → (1. linia), komu (2. linia) */
+.exp .t .arr { color: var(--blue); font-weight: 700; margin-left: 2px; }
+.exp .s .to-name { color: var(--soft); font-weight: 600; }
