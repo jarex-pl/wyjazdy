@@ -1554,7 +1554,7 @@ async function receiptQuickFlow(file) {
     title: found ? 'Kwota z paragonu' : 'Nie odczytałem kwoty',
     html: `<div class="rc-amt"><input id="rc-amount" inputmode="decimal" autocomplete="off" value="${found ? esc(amtStr(o.amount)) : ''}" placeholder="0,00"><span id="rc-sym">${esc(sym(cur))}</span></div>
       ${fx !== 'PLN' ? `<div class="rc-cur"><button class="${cur === fx ? 'on' : ''}" data-v="${esc(fx)}" onclick="__rcCur('${esc(fx)}')">${esc(sym(fx))} ${fx === 'EUR' ? 'Euro' : esc(fx)}</button><button class="${cur === 'PLN' ? 'on' : ''}" data-v="PLN" onclick="__rcCur('PLN')">zł Złotówki</button></div>` : ''}
-      <p class="small">${found ? (o.sure ? 'Sprawdź, czy się zgadza – możesz poprawić.' : 'Nie jestem pewien – sprawdź kwotę.') : 'Wpisz kwotę z paragonu.'}</p>
+      <p class="small">${found ? (o.sure ? 'Znalazłem sumę na paragonie – sprawdź, czy się zgadza.' : 'Nie widzę słowa „SUMA”, wziąłem pogrubioną kwotę – sprawdź ją.') : o === null ? 'Nie widzę sumy na paragonie (same ceny pozycji) – wpisz kwotę ręcznie.' : 'Nie udało się odczytać paragonu – wpisz kwotę ręcznie.'}</p>
       <div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Paragon"></div>` });
   const typed = ($('#rc-amount')?.value || '').replace(/\s/g, '');

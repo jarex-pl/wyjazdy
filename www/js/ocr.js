@@ -33,18 +33,50 @@ export async function readReceipt(image, onProgress) {
   progressCb = onProgress || null;
   try {
     const w = await getWorker();
-    const { data } = await w.recognize(image);
-    return parseReceiptTotal(data.text);
+    const { data } = await w.recognize(image, {}, { blocks: true, text: true });
+    const lines = (data.blocks || []).flatMap((b) => (b.paragraphs || []).flatMap((p) => p.lines || []))
+      .map((l) => ({ text: (l.text || '').trim(), bbox: l.bbox })).filter((l) => l.text);
+    if (!lines.length) return parseReceiptTotal(data.text);
+    await addEmphasis(image, lines);
+    return parseReceiptLines(lines);
   } finally { progressCb = null; }
 }
 
-/** Kwota końcowa z tekstu paragonu (PL/IT/DE/EN…). Zwraca { amount, currency } albo null. */
+/** Wyróżnienie linii (pogrubienie / większa czcionka): wysokość i „ilość tuszu” względem typowej linii. */
+async function addEmphasis(image, lines) {
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = image; });
+    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+    const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+    lines.forEach((l) => {
+      const b = l.bbox; if (!b) return;
+      const w = Math.max(1, b.x1 - b.x0), h = Math.max(1, b.y1 - b.y0);
+      const d = g.getImageData(b.x0, b.y0, w, h).data; let ink = 0, n = 0, sum = 0;
+      for (let i = 0; i < d.length; i += 16) { const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; sum += v; n++; }
+      const mean = sum / Math.max(1, n);
+      for (let i = 0; i < d.length; i += 16) { const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; if (v < mean * 0.6) ink++; }
+      l.h = h; l.ink = ink / Math.max(1, n);
+    });
+  } catch (e) { /* bez wyróżnień */ }
+  const med = (arr) => { const a = arr.filter((x) => x > 0).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
+  const mh = med(lines.map((l) => l.h || 0)), mi = med(lines.map((l) => l.ink || 0));
+  lines.forEach((l) => { l.emph = Math.max(mh ? (l.h || 0) / mh : 1, mi ? (l.ink || 0) / mi : 1); });
+}
+
+/** Kwota końcowa z tekstu paragonu (PL/IT/DE/EN…). Zwraca { amount, currency, sure } albo null. */
 export function parseReceiptTotal(text) {
-  const lines = String(text || '').toUpperCase().split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  return parseReceiptLines(String(text || '').split(/\n+/).map((t) => ({ text: t.trim(), emph: 1 })).filter((l) => l.text));
+}
+/** Linie z OCR (z wyróżnieniem) → suma. Bez słowa „SUMA/RAZEM/TOTAL…” i bez wyraźnie pogrubionej kwoty → null (wpisz ręcznie). */
+export function parseReceiptLines(input) {
+  const text = input.map((l) => l.text).join('\n');
+  const emphOf = input.map((l) => l.emph || 1);
+  const lines = input.map((l) => l.text.toUpperCase());
   const fixNum = (s) => s.replace(/[OQD]/g, '0').replace(/[IL|!]/g, '1').replace(/S(?=\d)/g, '5').replace(/B(?=\d)/g, '8');
   const amounts = (l, loose) => {
     const out = [];
-    const re = /(\d[\dOIL|]{0,5}(?:[ .'][\dOIL]{3})*)\s?[,.]\s?([\dOIL]{2})(?![\d])/g;
+    const re = /(\d[\dOIL|]{0,5}(?:[ .'][\dOIL]{3})*)\s?[,.]\s?([\dOIL]{2})(?![.,]?\d)/g;
+    l = l.replace(/\b\d{1,4}[.\-/]\d{1,2}[.\-/]\d{2,4}\b/g, ' ').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ');   // daty i godziny to nie kwoty
     let m; const fl = fixNum(l.replace(/(\d)\s+(\d{2})(?!\d)\s*(PLN|ZŁ|ZL|EUR|€)?$/, '$1,$2 $3'));
     while ((m = re.exec(fl))) { const v = parseFloat(m[1].replace(/[ .']/g, '') + '.' + m[2]); if (v > 0 && v < 100000) out.push(v); }
     if (!out.length && loose) { const m1 = fl.match(/(\d{1,6})\s?[,.]\s?(\d)(?!\d)/); if (m1) out.push(parseFloat(m1[1] + '.' + m1[2])); }
@@ -66,15 +98,22 @@ export function parseReceiptTotal(text) {
       if (!a.length && lines[i + 1] && !BAD.test(lines[i + 1])) { a = amounts(lines[i + 1], true); from = lines[i + 1]; }
       if (!a.length) continue;
       const v = Math.max(...a);
-      const score = w + (i / lines.length) * 2;      // niżej na paragonie = bardziej prawdopodobna suma
+      const score = w + (i / lines.length) * 2 + Math.min(3, Math.max(0, (emphOf[i] - 1) * 4));   // niżej + pogrubione = suma
       if (!best || score > best.score) best = { v, score, line: from };
       break;
     }
   });
   if (!best) {
-    const all = lines.filter((l) => !BAD.test(l)).flatMap(amounts);
-    if (!all.length) return null;
-    best = { v: Math.max(...all), score: 0, line: '' };
+    // Brak słowa „suma” – bierzemy tylko kwotę z wyraźnie wyróżnionej (pogrubionej / większej) linii, inaczej nie zgadujemy.
+    let em = null;
+    lines.forEach((l, i) => {
+      if (BAD.test(l) || emphOf[i] < 1.35) return;
+      const a = amounts(l); if (!a.length) return;
+      const sc = emphOf[i] + i / lines.length * 0.3;
+      if (!em || sc > em.sc) em = { v: Math.max(...a), sc };
+    });
+    if (!em) return null;
+    best = { v: em.v, score: 0, line: '' };
   }
   const t = text.toUpperCase();
   const currency = /€|\bEUR\b|EURO/.test(t) ? 'EUR' : /PLN|(^|[^A-ZĄ-Ż])Z[ŁL](?![A-ZĄ-Ż])/.test(t) ? 'PLN' : null;
