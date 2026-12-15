@@ -36,6 +36,14 @@ service cloud.firestore {
         allow delete: if signedIn() && (trip(tripId).status == 'open' || isAdminOf(tripId));
       }
 
+      // Zdjęcia paragonów (osobno, żeby lista wydatków była lekka).
+      match /receipts/{expenseId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && trip(tripId).status == 'open'
+          && request.resource.data.data is string && request.resource.data.data.size() < 1000000;
+        allow delete: if signedIn();
+      }
+
       match /private/{docId} {
         allow read, write: if isAdminOf(tripId);
       }

@@ -94,6 +94,11 @@ class FirebaseStore {
   updateExpense(code, id, patch) { return this.fb.updateDoc(this.fb.doc(this.db, 'trips', code, 'expenses', id), patch); }
   deleteExpense(code, id) { return this.fb.deleteDoc(this.fb.doc(this.db, 'trips', code, 'expenses', id)); }
 
+  // Paragony – osobna kolekcja, pobierane dopiero po otwarciu (lista wydatków zostaje lekka).
+  setReceipt(code, id, data) { return this.fb.setDoc(this.fb.doc(this.db, 'trips', code, 'receipts', id), { data, by: this.uid, at: Date.now() }); }
+  async getReceipt(code, id) { const s = await this.fb.getDoc(this.fb.doc(this.db, 'trips', code, 'receipts', id)); return s.exists() ? s.data().data : null; }
+  deleteReceipt(code, id) { return this.fb.deleteDoc(this.fb.doc(this.db, 'trips', code, 'receipts', id)); }
+
   async getAdminKey(code) {
     const snap = await this.fb.getDoc(this.fb.doc(this.db, 'trips', code, 'private', 'admin'));
     return snap.exists() ? snap.data().key : null;
@@ -177,6 +182,9 @@ class LocalStore {
   async deleteExpense(code, id) {
     this._set('exp:' + code, this._get('exp:' + code, []).filter((e) => e.id !== id));
   }
+  async setReceipt(code, id, data) { localStorage.setItem('demo:rc:' + code + ':' + id, data); }
+  async getReceipt(code, id) { return localStorage.getItem('demo:rc:' + code + ':' + id); }
+  async deleteReceipt(code, id) { localStorage.removeItem('demo:rc:' + code + ':' + id); }
   async getAdminKey(code) { return this._get('trip:' + code, {}).adminKey || null; }
   async claimAdmin(code, key, trip) {
     const t = this._get('trip:' + code, null);

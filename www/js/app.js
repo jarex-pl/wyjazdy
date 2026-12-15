@@ -821,7 +821,7 @@ function expenseRow(e) {
   return `
   <button class="exp" data-act="edit" data-id="${esc(e.id)}">
     <span class="ei" style="--h:${hue(k)}">${iconSvg(k, 21, 'currentColor')}</span>
-    <span class="grow"><span class="t">${title} ${badge}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
+    <span class="grow"><span class="t">${title} ${badge}${e.receipt ? '<span class="clip" title="Paragon">📎</span>' : ''}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
     <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}${e.type === 'transfer' ? `<em class="badge settle">${memberWeight(member(e.payer)) > 1 ? 'ODDALI' : 'ODDAŁ'}</em>` : ''}</span>
   </button>`;
 }
@@ -852,6 +852,28 @@ function dayLabel(iso) {
 const ARROW = '<svg class="xf-arr" width="46" height="20" viewBox="0 0 46 20" fill="none" aria-hidden="true"><path d="M2 10h38M33 3l7 7-7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function meTag(id) { return id === meId() ? ' <em>(Ty)</em>' : ''; }
 /** Karta jednego przelewu: kto → komu, kwota w walucie, pod spodem mniejsza kwota w zł. */
+const fmtIban = (v) => {
+  const c = String(v || '').replace(/\s+/g, '').toUpperCase();
+  return /^\d{26}$/.test(c) ? c.slice(0, 2) + ' ' + c.slice(2).replace(/(.{4})/g, '$1 ').trim() : c.replace(/(.{4})/g, '$1 ').trim();
+};
+const fmtPhone = (v) => String(v || '').replace(/\D/g, '').replace(/^(48)?(\d{3})(\d{3})(\d{3})$/, (m, c, a, b, d) => `${c ? '+48 ' : ''}${a} ${b} ${d}`);
+function payBox(toId) {
+  const m = member(toId) || {};
+  if (!m.bank && !m.blik) {
+    return isAdmin() && isOpen() ? `<button class="pay-add" data-act="pay-edit" data-id="${esc(toId)}">${ico.plus} Dodaj dane do przelewu – ${esc(m.name || '')}</button>` : '';
+  }
+  return `<div class="paybox">
+    <div class="pb-h"><span>Dane do przelewu – ${esc(m.name)}</span>${isAdmin() && isOpen() ? `<button data-act="pay-edit" data-id="${esc(toId)}">Zmień</button>` : ''}</div>
+    ${m.bank ? `<button class="pb-row" data-act="copy-pay" data-v="${esc(String(m.bank).replace(/\s+/g, ''))}" data-what="numer konta"><span class="pb-ic">🏦</span><span class="grow">${esc(fmtIban(m.bank))}</span><span class="pb-cp">Kopiuj</span></button>` : ''}
+    ${m.blik ? `<button class="pb-row" data-act="copy-pay" data-v="${esc(String(m.blik).replace(/\D/g, ''))}" data-what="numer telefonu"><span class="pb-ic">📱</span><span class="grow">BLIK na telefon: ${esc(fmtPhone(m.blik))}</span><span class="pb-cp">Kopiuj</span></button>` : ''}
+  </div>`;
+}
+function requestText(x, unit) {
+  const t = S.trip, to = member(x.to) || {};
+  const amt = money(x.amount, unit) + (unit === 'PLN' ? '' : ` (≈ ${money(x.amount * t.rate, 'PLN')})`);
+  return [`Cześć! 👋 Rozliczenie wyjazdu „${t.title}”:`, `${mNameFull(x.from)} → ${mNameFull(x.to)}: ${amt}`,
+    to.bank ? `Konto: ${fmtIban(to.bank)}` : '', to.blik ? `BLIK na telefon: ${fmtPhone(to.blik)}` : '', 'Szczegóły w aplikacji Wyjazdy.'].filter(Boolean).join('\n');
+}
 function xferCard(x, unit, i) {
   const t = S.trip;
   const sub = unit === 'PLN' ? '' : `≈ ${money(x.amount * t.rate, 'PLN')}`;
@@ -863,6 +885,8 @@ function xferCard(x, unit, i) {
       <span class="xf-btns"><button class="xf-copy" data-act="copy-amt" data-v="${esc(fmt(x.amount))}" aria-label="Kopiuj kwotę">${svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>', 18)}</button>
       ${isOpen() ? `<button class="xf-ok2" data-act="mark-paid" data-from="${x.from}" data-to="${x.to}" data-amt="${x.amount}" data-cur="${unit}">${svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16, 3)} Oddane</button>` : ''}</span>
     </div>
+    ${payBox(x.to)}
+    <button class="xf-req" data-act="pay-request" data-from="${x.from}" data-to="${x.to}" data-amt="${x.amount}" data-cur="${unit}">💬 Wyślij prośbę o zwrot</button>
   </section>`;
 }
 /** Karta osoby: imię w jednej linii, kwoty pod spodem. lines = [{v, cur}], total = bilans w zł (mały) */
@@ -1110,7 +1134,8 @@ function renderMemberSheet() {
     <div class="acts">
       ${admin ? `<label class="act">${ico.cam} ${m.photo ? 'Zmień zdjęcie' : 'Dodaj zdjęcie'}<input type="file" accept="image/*" hidden data-change="member-photo" data-id="${m.id}"></label>
       ${m.photo ? `<button class="del" data-act="member-photo-del" data-id="${m.id}">${ico.trash} Usuń zdjęcie</button>` : ''}
-      <button data-act="rename" data-id="${m.id}">${ico.edit} Zmień imię</button>` : ''}
+      <button data-act="rename" data-id="${m.id}">${ico.edit} Zmień imię</button>
+      <button data-act="pay-edit" data-id="${m.id}">🏦 Dane do przelewu${m.bank || m.blik ? ' ✓' : ''}</button>` : ''}
       ${m.id !== me ? `<button data-act="pick-me" data-id="${m.id}">${ico.user} To ja</button>` : ''}
     </div>
     ${admin ? `<div class="wgt"><span>Liczba osób</span><span class="stepper"><button data-act="weight" data-id="${m.id}" data-d="-1" aria-label="Mniej">−</button><b>${memberWeight(m)}</b><button data-act="weight" data-id="${m.id}" data-d="1" aria-label="Więcej">+</button></span></div>` : '<p class="muted small">Zdjęcie, imię i liczbę osób zmienia organizator wyjazdu.</p>'}
@@ -1278,10 +1303,43 @@ async function openEdit(id) {
     mode: 'edit', id, amount: String(e.amount).replace('.', ','), currency: e.currency,
     category: e.category || null, desc: e.desc || '', note: e.note || '', date: e.date || todayISO(), payer: e.payer,
     split: type === 'loan' ? 'loan' : type === 'transfer' ? 'transfer' : e.shares ? 'custom' : among.length === t.members.length ? 'equal' : 'some',
-    among, shares: e.shares ? Object.fromEntries(Object.entries(e.shares).map(([k, v]) => [k, String(v).replace('.', ',')])) : {}, recipient: e.recipient || null
+    among, shares: e.shares ? Object.fromEntries(Object.entries(e.shares).map(([k, v]) => [k, String(v).replace('.', ',')])) : {}, recipient: e.recipient || null,
+    rc: e.receipt ? { state: 'existing' } : { state: 'none' }
   };
   renderAdd();
+  if (e.receipt) loadReceipt(e.id).then((d) => { if (d && S.add && S.add.id === e.id) renderAdd(); });
 }
+// ------------------------------------------------------------ paragony
+const RC = {}; // pamięć zdjęć paragonów w tej sesji (id wydatku → zdjęcie)
+async function loadReceipt(id) {
+  if (RC[id]) return RC[id];
+  try { const d = await store.getReceipt(S.trip.id, id); if (d) RC[id] = d; return d; } catch (e) { console.error(e); return null; }
+}
+function rcptBlock(a) {
+  if (a.split === 'transfer') return '';
+  const r = a.rc || { state: 'none' };
+  const has = r.state === 'new' || r.state === 'existing';
+  if (!has) return `<div class="rcpt none"><span class="rc-lab">Paragon</span>
+    <label class="rc-btn">📷 Zrób zdjęcie<input type="file" accept="image/*" capture="environment" data-change="rcpt-file" hidden></label>
+    <label class="rc-btn">🖼️ Z galerii<input type="file" accept="image/*" data-change="rcpt-file" hidden></label></div>`;
+  const src = r.state === 'new' ? r.data : RC[a.id];
+  return `<div class="rcpt"><button class="rc-thumb" data-act="rcpt-view" aria-label="Powiększ paragon">${src ? `<img id="rcpt-img" src="${src}" alt="Paragon">` : '<span class="rc-load">Wczytuję…</span>'}</button>
+    <span class="grow"><b>Paragon 📎</b><span class="muted small">${r.state === 'new' ? 'zapisze się razem z wydatkiem' : 'widoczny dla wszystkich'}</span></span>
+    <span class="rc-acts"><button data-act="rcpt-view">Powiększ</button><button class="del" data-act="rcpt-del">Usuń</button></span></div>`;
+}
+function openReceiptViewer(src) {
+  if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
+  let v = document.getElementById('rviewer');
+  if (!v) { v = document.createElement('div'); v.id = 'rviewer'; document.body.appendChild(v); }
+  v.innerHTML = `<div class="rv-top"><b>Paragon</b><span class="muted small">stuknij, aby powiększyć</span><button class="ibtn" data-rv="close" aria-label="Zamknij">${ico.close}</button></div>
+    <div class="rv-scroll"><img src="${src}" alt="Paragon" data-rv="zoom"></div>`;
+  v.classList.add('show');
+  v.onclick = (e) => {
+    const k = e.target.closest('[data-rv]'); if (!k) return;
+    if (k.dataset.rv === 'close') closeReceiptViewer(); else v.classList.toggle('zoom');
+  };
+}
+function closeReceiptViewer() { const v = document.getElementById('rviewer'); if (v) { v.classList.remove('show', 'zoom'); v.innerHTML = ''; } }
 function closeAdd() { S.add = null; const r = $('#sheet-root'); if (r) r.innerHTML = ''; document.body.classList.remove('no-scroll'); }
 const amountValue = () => { const v = parseFloat((S.add.amount || '0').replace(',', '.')); return isNaN(v) ? 0 : v; };
 function amountText() {
@@ -1336,6 +1394,7 @@ function renderAdd() {
       </button>
       ${a.split !== 'transfer' ? `<div class="cats">${cats.map((c) => `<button class="cat ${a.category === c ? 'on' : ''}" data-act="add-cat" data-v="${esc(c)}" style="--h:${hue(iconKey({ category: c }))}">${iconSvg(iconKey({ category: c }), 18, 'currentColor')}${esc(c)}</button>`).join('')}<button class="cat more" data-act="pick" data-v="cat">${ico.dots} Więcej (${all.length})</button></div>` : ''}
       <input id="add-desc" class="input" placeholder="${a.split === 'transfer' ? 'Opis (opcjonalnie)' : 'Opis, np. kolacja w trattorii'}" value="${esc(a.desc)}" data-change="add-desc" list="add-sugg" enterkeyhint="done" autocomplete="off">
+      ${rcptBlock(a)}
       <datalist id="add-sugg">${Array.from(new Set(S.expenses.map((e) => e.desc).filter(Boolean))).slice(0, 40).map((d) => `<option value="${esc(d)}">`).join('')}</datalist>
       <div class="flabel">${a.split === 'transfer' ? 'Kto oddał?' : 'Kto zapłacił?'}</div>
       <div class="payers">${t.members.map((m) => `<button class="payer ${a.payer === m.id ? 'on' : ''}" data-act="add-payer" data-id="${m.id}">${avatar(m.id, 'sm')}<span>${esc(m.name)}</span></button>`).join('')}</div>
@@ -1397,12 +1456,24 @@ function saveAdd() {
     desc: (a.desc || '').trim() || (type === 'transfer' ? 'Zwrot' : a.category || (type === 'loan' ? 'Pożyczka' : 'Wydatek')),
     note: (a.note || '').trim(), date: a.date || todayISO()
   };
+  const rc = a.rc || { state: 'none' };
+  if (rc.state === 'new') data.receipt = true;
+  else if (rc.state === 'removed') data.receipt = false;
   ls.set('lastCur:' + t.id, a.currency);
   S.lastAddId = newId();
   const p = a.mode === 'add'
     ? store.addExpense(t.id, { ...data, id: S.lastAddId, createdAt: Date.now(), createdBy: S.uid })
     : store.updateExpense(t.id, a.id, { ...data, updatedAt: Date.now() });
   p.catch(fail);
+  const expId = a.mode === 'add' ? S.lastAddId : a.id;
+  if (rc.state === 'new') {
+    RC[expId] = rc.data;
+    store.setReceipt(t.id, expId, rc.data).catch((e) => {
+      console.error(e);
+      store.updateExpense(t.id, expId, { receipt: false }).catch(() => {});
+      toast(String(e && (e.code || e.message)).includes('permission') ? 'Paragon nie zapisał się – trzeba raz zaktualizować reguły w Firebase' : 'Nie udało się zapisać paragonu', 5000);
+    });
+  } else if (rc.state === 'removed') { delete RC[expId]; store.deleteReceipt(t.id, expId).catch(() => {}); }
   const mode = a.mode;
   closeAdd();
   if (navigator.vibrate) navigator.vibrate(20);
@@ -1723,6 +1794,40 @@ const actions = {
   'skip-me-off': () => { S.skipMe = false; render(); },
   edit: (el) => openEdit(el.dataset.id),
   'copy-amt': (el) => copyText(el.dataset.v, 'Skopiowano kwotę ' + el.dataset.v),
+  'rcpt-view': async () => {
+    const a = S.add; if (!a || !a.rc) return;
+    openReceiptViewer(a.rc.state === 'new' ? a.rc.data : (RC[a.id] || await loadReceipt(a.id)));
+  },
+  'rcpt-del': async () => {
+    const a = S.add; if (!a) return;
+    if (!await ask({ tone: 'warn', title: 'Usunąć zdjęcie paragonu?', text: a.rc.state === 'existing' ? 'Zniknie u wszystkich po zapisaniu wydatku.' : 'Zdjęcie nie zostanie zapisane.', ok: 'Usuń' })) return;
+    a.rc = a.rc.state === 'existing' ? { state: 'removed' } : { state: 'none' };
+    renderAdd();
+  },
+  'copy-pay': (el) => copyText(el.dataset.v, 'Skopiowano ' + el.dataset.what),
+  'pay-edit': async (el) => {
+    const m = member(el.dataset.id);
+    if (!m) return;
+    const ok = await ask({ tone: 'info', icon: 'edit', title: `Dane do przelewu`, ok: 'Zapisz',
+      html: `<p>${esc(m.name)} – pokażą się w rozliczeniu u wszystkich, z przyciskiem „Kopiuj”.</p>
+        <label class="dlg-lab">Numer konta</label><input id="pay-bank" class="dlg-in" inputmode="numeric" autocomplete="off" placeholder="np. 61 1090 1014 0000 0712 1981 2874" value="${esc(fmtIban(m.bank))}">
+        <label class="dlg-lab">Telefon do BLIKA</label><input id="pay-blik" class="dlg-in" inputmode="tel" autocomplete="off" placeholder="np. 600 123 456" value="${esc(fmtPhone(m.blik))}">` });
+    if (!ok) return;
+    const bank = ($('#pay-bank')?.value || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const blik = ($('#pay-blik')?.value || '').replace(/\D/g, '');
+    if (bank && bank.replace(/^PL/, '').length !== 26) toast('Uwaga: polski numer konta ma 26 cyfr', 3500);
+    store.updateTrip(S.trip.id, { members: S.trip.members.map((x) => x.id === m.id ? { ...x, bank, blik } : x) }).then(() => toast('Zapisano dane do przelewu')).catch(fail);
+  },
+  'pay-request': async (el) => {
+    const x = { from: el.dataset.from, to: el.dataset.to, amount: Number(el.dataset.amt) };
+    const text = requestText(x, el.dataset.cur);
+    const enc = encodeURIComponent(text);
+    const how = await ask({ tone: 'ok', icon: 'info', title: 'Wyślij prośbę o zwrot', ok: 'Kopiuj tekst', cancel: 'Zamknij',
+      html: `<div class="req-prev">${esc(text).replace(/\n/g, '<br>')}</div>
+        <div class="req-btns"><a class="btn req-wa" href="https://wa.me/?text=${enc}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
+        <a class="btn req-sms" href="sms:?body=${enc}" data-dlg="0">SMS</a></div>` });
+    if (how) copyText(text, 'Skopiowano – wklej w dowolnym komunikatorze');
+  },
   'mark-paid': async (el) => {
     const { from, to, cur } = el.dataset, amt = Number(el.dataset.amt);
     if (!await ask({ tone: 'ok', title: 'Potwierdzić zwrot?', ok: 'Tak, oddane',
@@ -1875,6 +1980,7 @@ const actions = {
   'add-delete': async () => {
     if (!await ask({ tone: 'danger', title: 'Usunąć ten wydatek?', text: settledNow() ? 'Zniknie u wszystkich. ' + NIEROZ : 'Zniknie u wszystkich uczestników.', ok: 'Usuń' })) return;
     store.deleteExpense(S.trip.id, S.add.id).catch(fail);
+    store.deleteReceipt(S.trip.id, S.add.id).catch(() => {});
     closeAdd(); toast('Usunięto');
   },
   key: (el) => keypress(el.dataset.k),
@@ -2003,6 +2109,16 @@ function resetTripPhotos(id) {
 function setCover(cover) { store.updateTrip(S.trip.id, { cover }).then(() => toast('Zmieniono okładkę')).catch(fail); }
 
 const changes = {
+  'rcpt-file': async (el) => {
+    const f = el.files && el.files[0];
+    if (!f || !S.add) return;
+    try {
+      toast('Przygotowuję zdjęcie…', 1200);
+      let d = await fileToCoverData(f, 1100, 1600);
+      if (d.length > 700000) d = await fileToCoverData(f, 900, 1300);
+      if (S.add) { S.add.rc = { state: 'new', data: d }; renderAdd(); }
+    } catch (e) { fail(e); }
+  },
   'q-date': (el) => {
     const v = el.value || todayISO();
     S.q.date = v > todayISO() ? todayISO() : v;
@@ -2202,6 +2318,7 @@ async function handleWidgetAction() {
 onResume(handleWidgetAction);
 onBackButton(() => {
   if (dlgDone) { dlgDone(null); return; }
+  if (document.querySelector('#rviewer.show')) { closeReceiptViewer(); return; }
   if (S.msheet) { S.msheet = null; closePicker(); return; }
   if (S.picker) { closePicker(); renderAdd(); return; }
   if (S.add) { closeAdd(); return; }
