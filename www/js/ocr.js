@@ -137,9 +137,10 @@ export function parseReceiptLines(input) {
     const out = [];
     l = l.replace(/\b\d{1,4}[.\-/]\d{1,2}[.\-/]\d{2,4}\b/g, ' ').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ')   // daty i godziny
       .replace(/\b\d{1,3}\s?%/g, ' ')                                                                         // stawki %
-      .replace(/(\d),(\d{3})\.(\d{2})(?!\d)/g, '$1$2.$3');                                                      // 1,234.56
+      .replace(/(\d),(\d{3})\.(\d{2})(?!\d)/g, '$1$2.$3')                                                       // 1,234.56
+      .replace(/(^|[^\dX*×])(\d{1,3}) (\d{3})([,.]\d{2})(?!\d)/g, '$1$2$3$4');                                    // 1 234,56 (ale nie „x2 178,00”)
     const fl = fixNum(l.replace(/(\d)\s+(\d{2})(?!\d)\s*(PLN|Z[ŁL]|EUR|€|CHF)?$/, '$1,$2 $3'));
-    const re = /(\d[\dOIL|]{0,5}(?:[ .'][\dOIL]{3})*)\s?[,.]\s?([\dOIL]{2})(?![.,]?\d)/g;
+    const re = /(\d[\dOIL|]{0,5}(?:[.'][\dOIL]{3})*)\s?[,.]\s?([\dOIL]{2})(?![.,]?\d)/g;
     let m;
     while ((m = re.exec(fl))) { const v = parseFloat(m[1].replace(/[ .']/g, '') + '.' + m[2]); if (v > 0 && v < 100000) out.push(v); }
     if (!out.length && loose) { const m1 = fl.match(/(\d{1,6})\s?[,.]\s?(\d)(?!\d)/); if (m1) out.push(parseFloat(m1[1] + '.' + m1[2])); }

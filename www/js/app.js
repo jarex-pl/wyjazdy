@@ -1386,7 +1386,7 @@ function shrinkReceipt(file, maxW, maxH) {
 /* ---- „Skan” paragonu: automatycznie znajduje jasną kartkę na zdjęciu, przycina i wybiela tło ---- */
 function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Nie udało się wczytać zdjęcia')); i.src = src; }); }
 function findPaper(img) {
-  const W = 320, sc = Math.min(1, W / Math.max(img.width, img.height));
+  const W = 480, sc = Math.min(1, W / Math.max(img.width, img.height));
   const w = Math.max(8, Math.round(img.width * sc)), h = Math.max(8, Math.round(img.height * sc));
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
@@ -1397,7 +1397,7 @@ function findPaper(img) {
   for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
     const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
   const seen = new Uint8Array(n), stack = new Int32Array(n), lab = new Int32Array(n);
-  let bestCnt = 0, bestBox = null, bestM = null, bestLab = 0, curLab = 0;
+  let bestCnt = 0, bestBox = null, bestM = null, bestLab = 0, curLab = 0, bestScore = 0;
   for (let i = 0; i < n; i++) {
     if (seen[i] || lum[i] <= th) continue;
     curLab++;
@@ -1408,9 +1408,19 @@ function findPaper(img) {
       if (x < w - 1) { const q = k + 1; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
       if (y > 0) { const q = k - w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
       if (y < h - 1) { const q = k + w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } } }
-    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; bestM = [sx, sy, sxx, syy, sxy]; bestLab = curLab; }
+    // ocena „czy to paragon”: duży, jasny prostokąt, raczej w środku, nie dotyka brzegu zdjęcia, wydłużony
+    if (cnt < n * 0.012) continue;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, fill = cnt / (bw * bh);
+    const cxn = (x0 + x1) / 2 / w - 0.5, cyn = (y0 + y1) / 2 / h - 0.5;
+    const touches = (x0 <= 1) + (y0 <= 1) + (x1 >= w - 2) + (y1 >= h - 2);
+    const ar = Math.max(bw, bh) / Math.min(bw, bh);
+    let sc = cnt * (0.4 + fill) * (1.2 - Math.min(1, Math.hypot(cxn, cyn) * 1.4));
+    if (touches >= 2) sc *= 0.25; else if (touches === 1) sc *= 0.6;
+    if (ar > 8) sc *= 0.3;
+    if (fill < 0.35) sc *= 0.4;
+    if (sc > bestScore) { bestScore = sc; bestCnt = cnt; bestBox = [x0, y0, x1, y1]; bestM = [sx, sy, sxx, syy, sxy]; bestLab = curLab; }
   }
-  if (!bestBox || bestCnt < n * 0.10) return null;
+  if (!bestBox) return null;
   let [x0, y0, x1, y1] = bestBox;
   // ciasne kadrowanie: obcinamy brzegi, gdzie kartki jest mniej niż 40% (jasne kawałki tła doklejone do paragonu)
   const colF = (x) => { let c = 0; for (let y = y0; y <= y1; y++) if (lab[y * w + x] === bestLab) c++; return c / (y1 - y0 + 1); };
@@ -1427,10 +1437,27 @@ function findPaper(img) {
   const cxx = sxx / bestCnt - mx * mx, cyy = syy / bestCnt - my * my, cxy = sxy / bestCnt - mx * my;
   let ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180 / Math.PI;   // oś główna względem poziomu
   let tilt = ang - (Math.abs(ang) > 45 ? Math.sign(ang) * 90 : 0);    // odchylenie od pionu/poziomu
-  if (Math.abs(tilt) < 0.8 || Math.abs(tilt) > 25 || Math.abs(cxx - cyy) < 0.15 * (cxx + cyy)) tilt = 0;
+  if (Math.abs(cxx - cyy) < 0.15 * (cxx + cyy)) {
+    // prawie kwadratowa kartka – kąt z najmniejszego prostokąta opisanego na brzegu
+    const bx = [], by = [], [X0, Y0, X1, Y1] = bestBox;
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+      const k = y * w + x; if (lab[k] !== bestLab) continue;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || lab[k - 1] !== bestLab || lab[k + 1] !== bestLab || lab[k - w] !== bestLab || lab[k + w] !== bestLab) { bx.push(x - mx); by.push(y - my); }
+    }
+    let bestA = 0, bestArea = Infinity;
+    for (let a = -25; a <= 25; a += 0.5) {
+      const r = a * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+      let ax0 = 1e9, ay0 = 1e9, ax1 = -1e9, ay1 = -1e9;
+      for (let k = 0; k < bx.length; k++) { const X = bx[k] * c - by[k] * sn, Y = bx[k] * sn + by[k] * c; if (X < ax0) ax0 = X; if (X > ax1) ax1 = X; if (Y < ay0) ay0 = Y; if (Y > ay1) ay1 = Y; }
+      const A = (ax1 - ax0) * (ay1 - ay0); if (A < bestArea) { bestArea = A; bestA = a; }
+    }
+    tilt = -bestA;
+  }
+  if (Math.abs(tilt) < 0.8 || Math.abs(tilt) > 25) tilt = 0;
   const full = area > n * 0.94;
-  const m = 0.03;   // wąska ramka tła wokół kartki
-  return { tilt, full, x: Math.max(0, x0 / w - m), y: Math.max(0, y0 / h - m), w: Math.min(1, (x1 - x0 + 1) / w + 2 * m), h: Math.min(1, (y1 - y0 + 1) / h + 2 * m) };
+  // wąska ramka tła wokół kartki – względem wielkości paragonu (zdjęcie z daleka nie zostawia dużo stołu)
+  const mxw = 0.035 * (x1 - x0 + 1) / w, myh = 0.035 * (y1 - y0 + 1) / h;
+  return { tilt, full, x: Math.max(0, x0 / w - mxw), y: Math.max(0, y0 / h - myh), w: Math.min(1, (x1 - x0 + 1) / w + 2 * mxw), h: Math.min(1, (y1 - y0 + 1) / h + 2 * myh) };
 }
 async function scanReceipt(file) {
   const url = URL.createObjectURL(file);
@@ -1449,8 +1476,9 @@ async function scanReceipt(file) {
     }
     const crop = box && !box.full ? box : { x: 0, y: 0, w: 1, h: 1 };
     const sx = crop.x * img.width, sy = crop.y * img.height, sw = Math.min(img.width - sx, crop.w * img.width), sh = Math.min(img.height - sy, crop.h * img.height);
-    const sc = Math.min(1, 1000 / sw, 1500 / sh);
+    const sc = Math.min(2.5, 1000 / sw, 1500 / sh);              // paragon z daleka – powiększamy do czytelnego rozmiaru
     const cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
+    g0Smooth(cv);
     const g = cv.getContext('2d'); g.fillStyle = '#26292F'; g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
     const orig = jpegUnder(cv);
@@ -1500,6 +1528,7 @@ async function scanReceipt(file) {
     return { scan: jpegUnder(cv), orig, ocr, cropped: !!(box && !box.full), straightened };
   } finally { URL.revokeObjectURL(url); }
 }
+function g0Smooth(cv) { const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; }
 function jpegUnder(cv, max = 240000) {
   let q = 0.7, d = cv.toDataURL('image/jpeg', q);
   while (d.length > max && q > 0.35) { q -= 0.08; d = cv.toDataURL('image/jpeg', q); }
