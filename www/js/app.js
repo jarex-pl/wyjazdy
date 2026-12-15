@@ -709,11 +709,17 @@ function viewQuick() {
   </main>${tripTabs('')}`;
 }
 let utTimer = null;
+function hideUndoToast() { clearTimeout(utTimer); $('#utoast')?.classList.remove('show'); }
+// Po powrocie z aparatu / galerii (także po „Anuluj”) powiadomienie znika samo.
+function utoastAfterReturn() { const el = $('#utoast'); if (el && el.classList.contains('show')) { clearTimeout(utTimer); utTimer = setTimeout(hideUndoToast, 2500); } }
+window.addEventListener('focus', utoastAfterReturn);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') utoastAfterReturn(); });
 function undoToast(title, sub, id, opts) {
   let el = $('#utoast');
   if (!el) { el = document.createElement('div'); el.id = 'utoast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   const more = id && opts && opts.describe;
   el.classList.toggle('two', !!more);
+  el.onclick = (e) => { if (!e.target.closest('button, label')) hideUndoToast(); };   // stuknięcie w tekst zamyka
   el.innerHTML = `<div class="ut-top"><span class="ck">${opts && opts.icon ? `<span class="ut-ic">${opts.icon}</span>` : ico.check}</span><span class="grow"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${!more && id ? `<button data-act="undo" data-id="${esc(id)}">Cofnij</button>` : ''}</div>
     ${more ? `<div class="ut-btns"><button class="ut-desc" data-act="q-desc" data-id="${esc(id)}">✎ Opis</button>
       <label class="ut-cam" onclick="clearTimeout(window.__utT)">📷 Paragon<input type="file" accept="image/*" capture="environment" hidden data-change="q-rcpt-file" data-id="${esc(id)}"></label>
@@ -1374,21 +1380,32 @@ function findPaper(img) {
   let sB = 0, wB = 0, best = 0, th = 128;
   for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
     const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
-  const seen = new Uint8Array(n), stack = new Int32Array(n);
-  let bestCnt = 0, bestBox = null, bestM = null;
+  const seen = new Uint8Array(n), stack = new Int32Array(n), lab = new Int32Array(n);
+  let bestCnt = 0, bestBox = null, bestM = null, bestLab = 0, curLab = 0;
   for (let i = 0; i < n; i++) {
     if (seen[i] || lum[i] <= th) continue;
+    curLab++;
     let sp = 0, cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0; stack[sp++] = i; seen[i] = 1;
-    while (sp) { const k = stack[--sp], x = k % w, y = (k / w) | 0; cnt++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+    while (sp) { const k = stack[--sp], x = k % w, y = (k / w) | 0; cnt++; lab[k] = curLab; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       if (x > 0) { const q = k - 1; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
       if (x < w - 1) { const q = k + 1; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
       if (y > 0) { const q = k - w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
       if (y < h - 1) { const q = k + w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } } }
-    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; bestM = [sx, sy, sxx, syy, sxy]; }
+    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; bestM = [sx, sy, sxx, syy, sxy]; bestLab = curLab; }
   }
   if (!bestBox || bestCnt < n * 0.10) return null;
-  const [x0, y0, x1, y1] = bestBox, area = (x1 - x0 + 1) * (y1 - y0 + 1);
+  let [x0, y0, x1, y1] = bestBox;
+  // ciasne kadrowanie: obcinamy brzegi, gdzie kartki jest mniej niż 40% (jasne kawałki tła doklejone do paragonu)
+  const colF = (x) => { let c = 0; for (let y = y0; y <= y1; y++) if (lab[y * w + x] === bestLab) c++; return c / (y1 - y0 + 1); };
+  const rowF = (y) => { let c = 0; for (let x = x0; x <= x1; x++) if (lab[y * w + x] === bestLab) c++; return c / (x1 - x0 + 1); };
+  for (let k = 0; k < 3; k++) {
+    while (x1 - x0 > 10 && colF(x0) < 0.4) x0++;
+    while (x1 - x0 > 10 && colF(x1) < 0.4) x1--;
+    while (y1 - y0 > 10 && rowF(y0) < 0.4) y0++;
+    while (y1 - y0 > 10 && rowF(y1) < 0.4) y1--;
+  }
+  const area = (x1 - x0 + 1) * (y1 - y0 + 1);
   // pochylenie kartki (oś główna obszaru)
   const [sx, sy, sxx, syy, sxy] = bestM, mx = sx / bestCnt, my = sy / bestCnt;
   const cxx = sxx / bestCnt - mx * mx, cyy = syy / bestCnt - my * my, cxy = sxy / bestCnt - mx * my;
@@ -1396,7 +1413,7 @@ function findPaper(img) {
   let tilt = ang - (Math.abs(ang) > 45 ? Math.sign(ang) * 90 : 0);    // odchylenie od pionu/poziomu
   if (Math.abs(tilt) < 0.8 || Math.abs(tilt) > 25 || Math.abs(cxx - cyy) < 0.15 * (cxx + cyy)) tilt = 0;
   const full = area > n * 0.94;
-  const m = 0.01;
+  const m = 0.03;   // wąska ramka tła wokół kartki
   return { tilt, full, x: Math.max(0, x0 / w - m), y: Math.max(0, y0 / h - m), w: Math.min(1, (x1 - x0 + 1) / w + 2 * m), h: Math.min(1, (y1 - y0 + 1) / h + 2 * m) };
 }
 async function scanReceipt(file) {
@@ -1430,7 +1447,34 @@ async function scanReceipt(file) {
     const black = Math.min(pct(hs[0], 0.01), pct(hs[1], 0.01), pct(hs[2], 0.01));
     const lut = [0, 1, 2].map((c) => { const L = new Uint8ClampedArray(256), span = Math.max(40, white[c] - black);
       for (let v = 0; v < 256; v++) { let t = (v - black) / span; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t < 0.5 ? 0.5 * Math.pow(2 * t, 1.25) : 1 - 0.5 * Math.pow(2 - 2 * t, 1.25); L[v] = 8 + t * 240; } return L; });
-    for (let i = 0; i < d.length; i += 4) { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; }
+    // tło wokół kartki (połączone z brzegiem, ciemniejsze od papieru) → ciemny grafit z delikatnym cieniowaniem
+    const Wc = cv.width, Hc = cv.height, Nc = Wc * Hc, L = new Uint8Array(Nc), lh = new Array(256).fill(0);
+    for (let k = 0; k < Nc; k++) { const v = (d[k * 4] * 0.299 + d[k * 4 + 1] * 0.587 + d[k * 4 + 2] * 0.114) | 0; L[k] = v; lh[v]++; }
+    let tot = 0; for (let v = 0; v < 256; v++) tot += v * lh[v];
+    let b2 = 0, w2 = 0, bv = 0, thr = 128;
+    for (let t = 0; t < 256; t++) { w2 += lh[t]; if (!w2) continue; const wf = Nc - w2; if (!wf) break; b2 += t * lh[t];
+      const m1 = b2 / w2, m2 = (tot - b2) / wf, v = w2 * wf * (m1 - m2) * (m1 - m2); if (v > bv) { bv = v; thr = t; } }
+    const bgm = new Uint8Array(Nc), st = new Int32Array(Nc); let sp = 0;
+    const push = (k) => { if (!bgm[k] && L[k] <= thr) { bgm[k] = 1; st[sp++] = k; } };
+    for (let x = 0; x < Wc; x++) { push(x); push((Hc - 1) * Wc + x); }
+    for (let y = 0; y < Hc; y++) { push(y * Wc); push(y * Wc + Wc - 1); }
+    while (sp) { const k = st[--sp], x = k % Wc; if (x > 0) push(k - 1); if (x < Wc - 1) push(k + 1); if (k >= Wc) push(k - Wc); if (k < Nc - Wc) push(k + Wc); }
+    // biel papieru liczona tylko z kartki (bez tła)
+    const ph = [new Array(256).fill(0), new Array(256).fill(0), new Array(256).fill(0)]; let pn = 0;
+    for (let k = 0, i = 0; k < Nc; k++, i += 4) if (!bgm[k]) { ph[0][d[i]]++; ph[1][d[i + 1]]++; ph[2][d[i + 2]]++; pn++; }
+    if (pn > Nc * 0.2) {
+      const pp = (hh, p) => { let a = 0; for (let v = 0; v < 256; v++) { a += hh[v]; if (a >= pn * p) return v; } return 255; };
+      const wh = ph.map((hh) => Math.max(120, pp(hh, 0.75))), bk = Math.min(pp(ph[0], 0.01), pp(ph[1], 0.01), pp(ph[2], 0.01));
+      for (let c = 0; c < 3; c++) { const span = Math.max(40, wh[c] - bk);
+        for (let v = 0; v < 256; v++) { let t = (v - bk) / span; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t < 0.5 ? 0.5 * Math.pow(2 * t, 1.25) : 1 - 0.5 * Math.pow(2 - 2 * t, 1.25); lut[c][v] = 8 + t * 240; } }
+    }
+    const cx = Wc / 2, cy = Hc / 2, rr = Math.hypot(cx, cy);
+    for (let k = 0, i = 0; k < Nc; k++, i += 4) {
+      if (bgm[k]) {                                    // ciemne tło: lekki gradient + winieta
+        const x = k % Wc, y = (k / Wc) | 0, vig = Math.hypot(x - cx, y - cy) / rr, base = 44 - 16 * (y / Hc) - 14 * vig;
+        d[i] = base; d[i + 1] = base + 2; d[i + 2] = base + 7;
+      } else { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; }
+    }
     g.putImageData(id, 0, 0);
     return { scan: jpegUnder(cv), orig, cropped: !!(box && !box.full), straightened };
   } finally { URL.revokeObjectURL(url); }
@@ -2282,6 +2326,7 @@ const changes = {
   'q-rcpt-file': async (el) => {
     const f = el.files && el.files[0], id = el.dataset.id;
     el.value = '';
+    hideUndoToast();
     if (!f || !id || !S.trip) return;
     const d = await pickReceipt(f);
     if (!d) return;
@@ -2623,4 +2668,5 @@ function sleepListeners() {
 }
 onPause(sleepListeners);
 onResume(rewatch);
+onResume(utoastAfterReturn);
 window.addEventListener('online', () => { if (!document.hidden) rewatch(); });
