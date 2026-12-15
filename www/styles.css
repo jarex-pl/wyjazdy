@@ -1135,3 +1135,11 @@ img.ph { will-change: opacity; }
 .rc-cur button.on { background: var(--blue); color: #fff; }
 .dlg .rc-prev img { max-height: 30vh; }
 .dlg { max-height: calc(100vh - 32px - var(--st) - var(--sb)); overflow-y: auto; }
+
+/* napisy statusu na zdjęciach – jasne, neonowe kolory w obu motywach (na ciemnym tle pastylki) */
+.tc-pill .pill.ok, .feat-status .pill.ok { color: #4DFF9A; border-color: rgba(77,255,154,.7); text-shadow: 0 0 10px rgba(77,255,154,.55); }
+.tc-pill .pill.ok svg, .feat-status .pill.ok svg { color: #4DFF9A; }
+.tc-pill .pill.blue, .feat-status .pill.blue { color: #6FD3FF; border-color: rgba(111,211,255,.7); text-shadow: 0 0 10px rgba(111,211,255,.5); }
+.tc-pill .pill.warn, .feat-status .pill.warn { color: #FFE066; border-color: rgba(255,224,102,.7); }
+.tc-pill .pill.neg, .feat-status .pill.neg { color: #FF8A8A; border-color: rgba(255,138,138,.7); }
+.tc-pill .pill, .feat-status .pill { background: rgba(8,10,14,.82); }
