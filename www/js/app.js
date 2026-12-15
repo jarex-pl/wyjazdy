@@ -1454,6 +1454,11 @@ async function scanReceipt(file) {
     const g = cv.getContext('2d'); g.fillStyle = '#26292F'; g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
     const orig = jpegUnder(cv);
+    // kopia w pełnej rozdzielczości tylko do odczytu kwoty (wykadrowana, nie zapisywana)
+    const s2 = Math.min(1, 2000 / sw), oc = document.createElement('canvas');
+    oc.width = Math.round(sw * s2); oc.height = Math.round(sh * s2);
+    oc.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, oc.width, oc.height);
+    const ocr = oc.toDataURL('image/jpeg', 0.92);
     // 2) „skan”: wyrównanie bieli papieru i delikatny kontrast – naturalne kolory, bez sztucznej bieli
     const id = g.getImageData(0, 0, cv.width, cv.height), d = id.data, N = d.length / 4;
     const hs = [new Array(256).fill(0), new Array(256).fill(0), new Array(256).fill(0)];
@@ -1492,7 +1497,7 @@ async function scanReceipt(file) {
       } else { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; }
     }
     g.putImageData(id, 0, 0);
-    return { scan: jpegUnder(cv), orig, cropped: !!(box && !box.full), straightened };
+    return { scan: jpegUnder(cv), orig, ocr, cropped: !!(box && !box.full), straightened };
   } finally { URL.revokeObjectURL(url); }
 }
 function jpegUnder(cv, max = 240000) {
@@ -1516,7 +1521,7 @@ async function pickReceipt(file) {
     html: `<div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Podgląd paragonu"></div>
       <p class="small">${r.cropped ? 'Brzegi kartki znalezione automatycznie.' : 'Nie znalazłem wyraźnych brzegów – zostaje całe zdjęcie.'} Wybierz wersję, która jest czytelniejsza.</p>` });
-  lastScan = r.scan;
+  lastScan = r.ocr || r.scan;
   return ok ? (choice === 'scan' ? r.scan : r.orig) : null;
 }
 let lastScan = null;
@@ -1540,7 +1545,7 @@ async function receiptQuickFlow(file) {
   toast('Skanuję paragon…', 2500);
   let r;
   try { r = await scanReceipt(file); } catch (e) { fail(e); return; }
-  lastScan = r.scan;
+  lastScan = r.ocr || r.scan;
   const o = await ocrAmount();
   if (S.q !== q) return;
   clearTimeout(toastTimer); $('#toast')?.classList.remove('show');
@@ -1550,11 +1555,13 @@ async function receiptQuickFlow(file) {
   window.__rcPick = (v) => { img = v; const im = document.getElementById('rc-prev'); if (im) im.src = v === 'scan' ? r.scan : r.orig; document.querySelectorAll('.rc-tg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); };
   window.__rcCur = (v) => { cur = v; document.querySelectorAll('.rc-cur button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); const s2 = document.getElementById('rc-sym'); if (s2) s2.textContent = sym(v); };
   const found = o && o.amount > 0;
+  const otherCur = o && o.currency && o.currency !== 'PLN' && o.currency !== fx ? o.currency : null;
   const ok = await ask({ tone: found ? 'ok' : 'warn', icon: found ? 'ok' : 'edit', ok: 'Dalej – za co?',
     title: found ? 'Kwota z paragonu' : 'Nie odczytałem kwoty',
     html: `<div class="rc-amt"><input id="rc-amount" inputmode="decimal" autocomplete="off" value="${found ? esc(amtStr(o.amount)) : ''}" placeholder="0,00"><span id="rc-sym">${esc(sym(cur))}</span></div>
       ${fx !== 'PLN' ? `<div class="rc-cur"><button class="${cur === fx ? 'on' : ''}" data-v="${esc(fx)}" onclick="__rcCur('${esc(fx)}')">${esc(sym(fx))} ${fx === 'EUR' ? 'Euro' : esc(fx)}</button><button class="${cur === 'PLN' ? 'on' : ''}" data-v="PLN" onclick="__rcCur('PLN')">zł Złotówki</button></div>` : ''}
       <p class="small">${found ? (o.sure ? 'Znalazłem sumę na paragonie – sprawdź, czy się zgadza.' : 'Nie widzę słowa „SUMA”, wziąłem pogrubioną kwotę – sprawdź ją.') : o === null ? 'Nie widzę sumy na paragonie (same ceny pozycji) – wpisz kwotę ręcznie.' : 'Nie udało się odczytać paragonu – wpisz kwotę ręcznie.'}</p>
+      ${otherCur ? `<p class="small" style="color:var(--warn)">Paragon jest w ${esc(otherCur)}, a wyjazd liczy w ${esc(fx)} i zł – przelicz kwotę.</p>` : ''}
       <div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Paragon"></div>` });
   const typed = ($('#rc-amount')?.value || '').replace(/\s/g, '');
