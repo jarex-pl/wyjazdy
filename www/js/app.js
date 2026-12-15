@@ -1370,56 +1370,69 @@ function findPaper(img) {
   const g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
   const px = g.getImageData(0, 0, w, h).data, n = w * h, lum = new Uint8Array(n), hist = new Array(256).fill(0);
   for (let i = 0; i < n; i++) { const v = (px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114) | 0; lum[i] = v; hist[v]++; }
-  // próg Otsu
   let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
   let sB = 0, wB = 0, best = 0, th = 128;
   for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
     const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
-  // największy jasny obszar (kartka)
-  const seen = new Uint8Array(n); let bestBox = null, bestCnt = 0;
-  const stack = new Int32Array(n);
+  const seen = new Uint8Array(n), stack = new Int32Array(n);
+  let bestCnt = 0, bestBox = null, bestM = null;
   for (let i = 0; i < n; i++) {
     if (seen[i] || lum[i] <= th) continue;
-    let sp = 0, cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; stack[sp++] = i; seen[i] = 1;
-    while (sp) { const k = stack[--sp], x = k % w, y = (k / w) | 0; cnt++;
+    let sp = 0, cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0; stack[sp++] = i; seen[i] = 1;
+    while (sp) { const k = stack[--sp], x = k % w, y = (k / w) | 0; cnt++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      const nb = [k - 1, k + 1, k - w, k + w];
-      for (let j = 0; j < 4; j++) { const q = nb[j]; if (q < 0 || q >= n || seen[q] || lum[q] <= th) continue; if ((j === 0 && x === 0) || (j === 1 && x === w - 1)) continue; seen[q] = 1; stack[sp++] = q; } }
-    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; }
+      if (x > 0) { const q = k - 1; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
+      if (x < w - 1) { const q = k + 1; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
+      if (y > 0) { const q = k - w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } }
+      if (y < h - 1) { const q = k + w; if (!seen[q] && lum[q] > th) { seen[q] = 1; stack[sp++] = q; } } }
+    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; bestM = [sx, sy, sxx, syy, sxy]; }
   }
-  if (!bestBox || bestCnt < n * 0.12) return null;
+  if (!bestBox || bestCnt < n * 0.10) return null;
   const [x0, y0, x1, y1] = bestBox, area = (x1 - x0 + 1) * (y1 - y0 + 1);
-  if (area > n * 0.94) return null;                 // kartka zajmuje całe zdjęcie – nie ma czego przycinać
-  const m = 0.015;
-  return { x: Math.max(0, x0 / w - m), y: Math.max(0, y0 / h - m), w: Math.min(1, (x1 - x0 + 1) / w + 2 * m), h: Math.min(1, (y1 - y0 + 1) / h + 2 * m) };
+  // pochylenie kartki (oś główna obszaru)
+  const [sx, sy, sxx, syy, sxy] = bestM, mx = sx / bestCnt, my = sy / bestCnt;
+  const cxx = sxx / bestCnt - mx * mx, cyy = syy / bestCnt - my * my, cxy = sxy / bestCnt - mx * my;
+  let ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy) * 180 / Math.PI;   // oś główna względem poziomu
+  let tilt = ang - (Math.abs(ang) > 45 ? Math.sign(ang) * 90 : 0);    // odchylenie od pionu/poziomu
+  if (Math.abs(tilt) < 0.8 || Math.abs(tilt) > 25 || Math.abs(cxx - cyy) < 0.15 * (cxx + cyy)) tilt = 0;
+  const full = area > n * 0.94;
+  const m = 0.01;
+  return { tilt, full, x: Math.max(0, x0 / w - m), y: Math.max(0, y0 / h - m), w: Math.min(1, (x1 - x0 + 1) / w + 2 * m), h: Math.min(1, (y1 - y0 + 1) / h + 2 * m) };
 }
 async function scanReceipt(file) {
   const url = URL.createObjectURL(file);
   try {
-    const img = await loadImage(url);
-    const box = findPaper(img) || { x: 0, y: 0, w: 1, h: 1 };
-    const sx = box.x * img.width, sy = box.y * img.height, sw = Math.min(img.width - sx, box.w * img.width), sh = Math.min(img.height - sy, box.h * img.height);
+    let img = await loadImage(url);
+    let box = findPaper(img), straightened = false;
+    // 1) wyprostuj, jeśli kartka leży krzywo
+    if (box && box.tilt) {
+      const r = -box.tilt * Math.PI / 180, cs = Math.abs(Math.cos(r)), sn = Math.abs(Math.sin(r));
+      const big = Math.min(1, 2200 / Math.max(img.width, img.height));
+      const iw = img.width * big, ih = img.height * big;
+      const rc = document.createElement('canvas'); rc.width = Math.round(iw * cs + ih * sn); rc.height = Math.round(iw * sn + ih * cs);
+      const rg = rc.getContext('2d'); rg.fillStyle = '#26292F'; rg.fillRect(0, 0, rc.width, rc.height);
+      rg.translate(rc.width / 2, rc.height / 2); rg.rotate(r); rg.drawImage(img, -iw / 2, -ih / 2, iw, ih);
+      img = await loadImage(rc.toDataURL('image/jpeg', 0.92)); box = findPaper(img); straightened = true;
+    }
+    const crop = box && !box.full ? box : { x: 0, y: 0, w: 1, h: 1 };
+    const sx = crop.x * img.width, sy = crop.y * img.height, sw = Math.min(img.width - sx, crop.w * img.width), sh = Math.min(img.height - sy, crop.h * img.height);
     const sc = Math.min(1, 1000 / sw, 1500 / sh);
     const cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
-    const g = cv.getContext('2d'); g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const g = cv.getContext('2d'); g.fillStyle = '#26292F'; g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
     const orig = jpegUnder(cv);
-    // wygląd „skanu”: szarość + rozciągnięcie kontrastu, tło do bieli
-    const id = g.getImageData(0, 0, cv.width, cv.height), d = id.data, hist = new Array(256).fill(0);
-    for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; d[i] = v; hist[v]++; }
-    const tot = d.length / 4; let acc = 0, lo = 0, hi = 255;
-    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > tot * 0.02) { lo = v; break; } }
-    acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > tot * 0.35) { hi = v; break; } }
-    const span = Math.max(30, hi - lo);
-    for (let i = 0; i < d.length; i += 4) { let v = (d[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, 1.35); d[i] = d[i + 1] = d[i + 2] = v; }
-    // ciemne tło (stół) w rogach po przycięciu → białe
-    const W = cv.width, H = cv.height, N = W * H, mark = new Uint8Array(N), st = new Int32Array(N); let sp = 0;
-    const push = (k) => { if (!mark[k] && d[k * 4] < 120) { mark[k] = 1; st[sp++] = k; } };
-    for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
-    for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
-    while (sp) { const k = st[--sp], x = k % W; d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = 255;
-      if (x > 0) push(k - 1); if (x < W - 1) push(k + 1); if (k >= W) push(k - W); if (k < N - W) push(k + W); }
+    // 2) „skan”: wyrównanie bieli papieru i delikatny kontrast – naturalne kolory, bez sztucznej bieli
+    const id = g.getImageData(0, 0, cv.width, cv.height), d = id.data, N = d.length / 4;
+    const hs = [new Array(256).fill(0), new Array(256).fill(0), new Array(256).fill(0)];
+    for (let i = 0; i < d.length; i += 4) { hs[0][d[i]]++; hs[1][d[i + 1]]++; hs[2][d[i + 2]]++; }
+    const pct = (hh, p) => { let a = 0; for (let v = 0; v < 256; v++) { a += hh[v]; if (a >= N * p) return v; } return 255; };
+    const white = hs.map((hh) => Math.max(120, pct(hh, 0.80)));          // kolor papieru
+    const black = Math.min(pct(hs[0], 0.01), pct(hs[1], 0.01), pct(hs[2], 0.01));
+    const lut = [0, 1, 2].map((c) => { const L = new Uint8ClampedArray(256), span = Math.max(40, white[c] - black);
+      for (let v = 0; v < 256; v++) { let t = (v - black) / span; t = t < 0 ? 0 : t > 1 ? 1 : t; t = t < 0.5 ? 0.5 * Math.pow(2 * t, 1.25) : 1 - 0.5 * Math.pow(2 - 2 * t, 1.25); L[v] = 8 + t * 240; } return L; });
+    for (let i = 0; i < d.length; i += 4) { d[i] = lut[0][d[i]]; d[i + 1] = lut[1][d[i + 1]]; d[i + 2] = lut[2][d[i + 2]]; }
     g.putImageData(id, 0, 0);
-    return { scan: jpegUnder(cv), orig, cropped: box.w < 1 || box.h < 1 };
+    return { scan: jpegUnder(cv), orig, cropped: !!(box && !box.full), straightened };
   } finally { URL.revokeObjectURL(url); }
 }
 function jpegUnder(cv, max = 240000) {
@@ -1439,7 +1452,7 @@ async function pickReceipt(file) {
     const im = document.getElementById('rc-prev'); if (im) im.src = v === 'scan' ? r.scan : r.orig;
     document.querySelectorAll('.rc-tg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
   };
-  const ok = await ask({ tone: 'ok', icon: 'ok', title: r.cropped ? 'Paragon wykadrowany' : 'Paragon', ok: 'Zapisz paragon',
+  const ok = await ask({ tone: 'ok', icon: 'ok', title: r.cropped ? (r.straightened ? 'Paragon wyprostowany i wykadrowany' : 'Paragon wykadrowany') : 'Paragon', ok: 'Zapisz paragon',
     html: `<div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Podgląd paragonu"></div>
       <p class="small">${r.cropped ? 'Brzegi kartki znalezione automatycznie.' : 'Nie znalazłem wyraźnych brzegów – zostaje całe zdjęcie.'} Wybierz wersję, która jest czytelniejsza.</p>` });
@@ -2141,7 +2154,7 @@ const actions = {
     setTimeout(() => { S.qPicked = null; document.querySelectorAll('.qcat.picked').forEach((b) => b.classList.remove('picked')); }, 1500);
     quickSave(el.dataset.v);
   },
-  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
+  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; S.add.fromQuick = true; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
   'q-desc': async (el) => {
     const id = el.dataset.id;
     clearTimeout(utTimer); $('#utoast')?.classList.remove('show');
@@ -2164,7 +2177,11 @@ const actions = {
   pick: (el) => openPicker(el.dataset.v),
   'pk-close': () => { closePicker(); renderAdd(); },
   'pk-done': () => { closePicker(); renderAdd(); },
-  'pk-cat': (el) => { S.add.category = el.dataset.v; closePicker(); renderAdd(); },
+  'pk-cat': (el) => {
+    // Z „Więcej…” na ekranie szybkiego dodawania: kwota jest – zapisz od razu, jak zwykły kafelek (zielone powiadomienie).
+    if (S.add.fromQuick && S.q && round2(qValue(S.q)) > 0) { const c = el.dataset.v; closePicker(); closeAdd(); quickSave(c); return; }
+    S.add.category = el.dataset.v; closePicker(); renderAdd();
+  },
   'pk-payer': (el) => { S.add.payer = el.dataset.id; if (S.add.recipient === el.dataset.id) S.add.recipient = null; closePicker(); renderAdd(); },
   'pk-split': (el) => {
     const a = S.add, v = el.dataset.v;

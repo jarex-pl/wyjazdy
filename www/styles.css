@@ -1089,7 +1089,7 @@ html.emoji .qcat .emo { margin-bottom: 1px; }
 .rv-top b { font-size: 17px; }
 .rv-top .muted { flex: 1; }
 .rv-scroll { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 8px 8px calc(16px + var(--sb)); }
-.rv-scroll img { width: 100%; max-width: 640px; height: auto; border-radius: 8px; }
+.rv-scroll img { width: 100%; max-width: 640px; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.6); }
 #rviewer.zoom .rv-scroll { display: block; }
 #rviewer.zoom .rv-scroll img { width: 220%; max-width: none; }
 
@@ -1104,8 +1104,8 @@ html.emoji .qcat .emo { margin-bottom: 1px; }
 .rc-tg { display: flex; gap: 6px; background: var(--card2); border-radius: 12px; padding: 4px; margin: 2px 0 10px; }
 .rc-tg button { flex: 1; border: 0; border-radius: 9px; min-height: 38px; background: none; color: var(--muted); font: 650 14px var(--serif); }
 .rc-tg button.on { background: var(--blue); color: #fff; }
-.rc-prev { max-height: 46vh; overflow: auto; border-radius: 10px; background: #fff; }
-.rc-prev img { width: 100%; display: block; }
+.rc-prev { max-height: 46vh; overflow: auto; border-radius: 12px; background: #26292F; padding: 10px; }
+.rc-prev img { width: 100%; display: block; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
 /* wybrana kategoria */
 .qcat.picked { background: var(--h, var(--blue)) !important; border-color: transparent; color: #fff; transform: scale(.97); box-shadow: 0 0 0 3px rgba(255,255,255,.18) inset; }
 .qcat.picked svg { color: #fff !important; }
