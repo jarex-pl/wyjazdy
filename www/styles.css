@@ -1118,3 +1118,8 @@ html.emoji .qcat .emo { margin-bottom: 1px; }
 
 /* płynność: zdjęcia na osobnej warstwie, bez kosztownego rozmycia przy przewijaniu */
 img.ph { will-change: opacity; }
+/* paragon na ekranie szybkiego dodawania */
+.datechip.rcscan { color: var(--soft); }
+.qrc { display: flex; align-items: center; gap: 8px; margin: 8px auto 0; max-width: 340px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--pos-l); color: var(--soft); font-size: 13px; text-align: left; }
+.qrc b { color: var(--pos); }
+.qrc button { border: 0; background: rgba(255,255,255,.08); color: var(--ink); border-radius: 9px; min-height: 30px; padding: 0 10px; font: 650 12.5px var(--serif); }

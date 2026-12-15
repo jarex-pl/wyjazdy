@@ -6,6 +6,7 @@ import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
 import { artSvg, tripPhoto, findPhoto, creditHtml, fileToCoverData } from './cover.js';
 import { sceneHtml, globeLogo, showIntro } from './scene.js';
+import { readReceipt } from './ocr.js';
 
 const GITHUB_REPO = 'jarex-pl/wyjazdy';
 const APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/Wyjazdy.apk`;
@@ -708,7 +709,8 @@ function viewQuick() {
     ${foreign() !== 'PLN' ? `<div class="seg">
       <button class="${q.currency === foreign() ? 'on' : ''}" data-act="qcur" data-v="${esc(foreign())}">${esc(sym(foreign()))}&nbsp; ${esc(foreign() === 'EUR' ? 'Euro' : foreign())}</button>
       <button class="${q.currency === 'PLN' ? 'on' : ''}" data-act="qcur" data-v="PLN">zł&nbsp; Złotówki</button></div>` : ''}
-    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="crow"><span class="c" id="q-conv">${qConv(q)}</span>${qDateChip(q)}</div></div>
+    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="crow"><span class="c" id="q-conv">${qConv(q)}</span>${qDateChip(q)}<label class="datechip qd rcscan">🧾 Paragon<input type="file" accept="image/*" capture="environment" data-change="q-scan" hidden></label></div>
+      ${q.rc ? `<div class="qrc"><span class="grow">📎 Paragon dołączony${q.rcAmt ? ` · odczytano <b>${esc(money(q.rcAmt.amount, q.currency))}</b>` : ''}</span><button data-act="q-rc-view">Podgląd</button><button data-act="q-rc-del" aria-label="Usuń paragon">✕</button></div>` : ''}</div>
     <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('')}</div>
     <div class="keypad q">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map((x) => `<button data-act="qkey" data-k="${x}">${x}</button>`).join('')}<button data-act="qkey" data-k="del" aria-label="Usuń cyfrę">${ico.bksp}</button></div>
     <div class="qcats">${quickTiles(t).map((c) => { const k = iconKey({ category: c }); return `<button class="qcat ${S.qPicked && S.qPicked.cat === c && Date.now() < S.qPicked.until ? 'picked' : ''}" data-act="qcat" data-v="${esc(c)}" style="--h:${hue(k)}">${iconSvg(k, 24, 'currentColor')}<span>${esc(c)}</span></button>`; }).join('')}
@@ -743,11 +745,15 @@ function quickSave(cat) {
   if (!(amount > 0)) { toast('Najpierw wpisz kwotę'); return; }
   const id = newId();
   store.addExpense(t.id, { id, amount, currency: q.currency, type: 'shared', payer: q.payer, recipient: null, splitAmong: null, shares: null,
-    category: cat, desc: cat, note: '', date: q.date || todayISO(), createdAt: Date.now(), createdBy: S.uid }).catch(fail);
+    category: cat, desc: cat, note: '', date: q.date || todayISO(), createdAt: Date.now(), createdBy: S.uid,
+    ...(q.rc ? { rcpt: q.rc, receipt: true } : {}) }).catch(fail);
+  const hadRc = !!q.rc;
+  $('#toast')?.classList.remove('show');
+  q.rc = null; q.rcAmt = null;
   ls.set('lastCur:' + t.id, q.currency);
   q.amount = ''; qUpdate();
   if (navigator.vibrate) navigator.vibrate(20);
-  undoToast(`${cat} · ${money(amount, q.currency)}`, `Za co: ${cat} · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id, { describe: true, cat, icon: iconSvg(iconKey({ category: cat }), 20, 'currentColor') });
+  undoToast(`${cat} · ${money(amount, q.currency)}${hadRc ? ' 📎' : ''}`, `Za co: ${cat} · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id, { describe: true, cat, icon: iconSvg(iconKey({ category: cat }), 20, 'currentColor') });
 }
 function addWithCat(cat) {
   if (!S.trip || !isOpen()) return;
@@ -1510,8 +1516,25 @@ async function pickReceipt(file) {
     html: `<div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Podgląd paragonu"></div>
       <p class="small">${r.cropped ? 'Brzegi kartki znalezione automatycznie.' : 'Nie znalazłem wyraźnych brzegów – zostaje całe zdjęcie.'} Wybierz wersję, która jest czytelniejsza.</p>` });
+  lastScan = r.scan;
   return ok ? (choice === 'scan' ? r.scan : r.orig) : null;
 }
+let lastScan = null;
+/** Odczytaj kwotę z ostatnio zeskanowanego paragonu (z komunikatami postępu). */
+async function ocrAmount() {
+  if (!lastScan) return null;
+  let lastMsg = 0;
+  const prog = (m) => {
+    if (Date.now() - lastMsg < 400) return; lastMsg = Date.now();
+    const pc = Math.round((m.progress || 0) * 100);
+    if (/traineddata|core|initializ/i.test(m.status || '')) toast(`Pobieram moduł odczytu (raz)… ${pc}%`, 3000);
+    else if (/recogniz/i.test(m.status || '')) toast(`Odczytuję kwotę… ${pc}%`, 3000);
+  };
+  toast('Odczytuję kwotę z paragonu…', 3000);
+  try { return await readReceipt(lastScan, prog); }
+  catch (e) { console.error(e); toast('Nie udało się odczytać kwoty (brak internetu?) – wpisz ją ręcznie', 4500); return undefined; }
+}
+const amtStr = (v) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
 function openReceiptViewer(src) {
   if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
   let v = document.getElementById('rviewer');
@@ -2279,7 +2302,9 @@ const actions = {
     setTimeout(() => { S.qPicked = null; document.querySelectorAll('.qcat.picked').forEach((b) => b.classList.remove('picked')); }, 1500);
     quickSave(el.dataset.v);
   },
-  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; S.add.fromQuick = true; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
+  'q-rc-view': () => openReceiptViewer(S.q && S.q.rc),
+  'q-rc-del': () => { if (S.q) { S.q.rc = null; S.q.rcAmt = null; render(); toast('Paragon odłączony'); } },
+  qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; S.add.fromQuick = true; if (q.date) S.add.date = q.date; if (q.rc) S.add.rc = { state: 'new', data: q.rc }; renderAdd(); openPicker('cat'); } },
   'q-desc': async (el) => {
     const id = el.dataset.id;
     clearTimeout(utTimer); $('#utoast')?.classList.remove('show');
@@ -2404,6 +2429,21 @@ function resetTripPhotos(id) {
 function setCover(cover) { store.updateTrip(S.trip.id, { cover }).then(() => toast('Zmieniono okładkę')).catch(fail); }
 
 const changes = {
+  'q-scan': async (el) => {
+    const f = el.files && el.files[0];
+    el.value = '';
+    if (!f || !S.q) return;
+    const d = await pickReceipt(f);
+    if (!d) return;
+    const q = S.q; q.rc = d; q.rcAmt = null; render();
+    const r = await ocrAmount();
+    if (S.q !== q) return;
+    if (r && r.amount > 0) {
+      if (r.currency && (r.currency === 'PLN' || r.currency === foreign())) q.currency = r.currency;
+      q.amount = amtStr(r.amount); q.rcAmt = r; render();
+      toast(r.sure ? `Kwota z paragonu: ${money(r.amount, q.currency)} – stuknij, za co` : `Odczytano ${money(r.amount, q.currency)} – sprawdź kwotę i stuknij, za co`, 5000);
+    } else if (r === null) toast('Nie znalazłem kwoty na paragonie – wpisz ją i stuknij, za co', 4500);
+  },
   'q-rcpt-file': async (el) => {
     const f = el.files && el.files[0], id = el.dataset.id;
     el.value = '';
@@ -2424,8 +2464,18 @@ const changes = {
       const id = S.add.id;
       store.updateExpense(S.trip.id, id, { rcpt: d, receipt: true }).then(() => toast('Paragon zapisany 📎')).catch(fail);
       S.add.rc = { state: 'existing' }; RC[id] = d;
-    } else S.add.rc = { state: 'new', data: d };
-    renderAdd();
+    } else {
+      S.add.rc = { state: 'new', data: d };
+      if (!S.add.amount) {
+        renderAdd();
+        const a = S.add, r = await ocrAmount();
+        if (r && r.amount > 0 && S.add === a && !a.amount) {
+          if (r.currency && (r.currency === 'PLN' || r.currency === foreign())) a.currency = r.currency;
+          a.amount = amtStr(r.amount); toast(`Kwota z paragonu: ${money(r.amount, a.currency)} – sprawdź`, 4000);
+        }
+      }
+    }
+    if (S.add) renderAdd();
   },
   'q-date': (el) => {
     const v = el.value || todayISO();

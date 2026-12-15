@@ -97,6 +97,16 @@ jobs:
       - uses: actions/checkout@v5
       - name: Numer wersji
         run: echo "export const APP_BUILD = ${{ github.run_number }};" > www/js/version.js
+      # Odczyt kwoty z paragonów: pliki OCR tylko na stronie (nie w paczce aktualizacji ani w APK)
+      - name: Moduł odczytu paragonów (OCR)
+        run: |
+          mkdir -p /tmp/ocrdl && cd /tmp/ocrdl && npm init -y >/dev/null
+          npm install --no-audit --no-fund tesseract.js@7.0.0 tesseract.js-core@7.0.0 @tesseract.js-data/pol@1.0.0
+          D="$GITHUB_WORKSPACE/www/ocr"; mkdir -p "$D/core" "$D/lang"
+          cp node_modules/tesseract.js/dist/tesseract.min.js node_modules/tesseract.js/dist/worker.min.js "$D/"
+          cp node_modules/tesseract.js-core/tesseract-core-*lstm.wasm.js "$D/core/"
+          cp node_modules/@tesseract.js-data/pol/4.0.0_best_int/pol.traineddata.gz "$D/lang/"
+          ls -la "$D" "$D/core" "$D/lang"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
