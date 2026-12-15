@@ -1,6 +1,6 @@
 import { createStore, newId } from './store.js';
 import { computeBalances, settle, toPLN, round2, totalWeight, memberWeight } from './calc.js';
-import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor } from './data.js';
+import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor, setIconMode } from './data.js';
 import { isNative, Updater, nativeLevel, updateWidget, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
 import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
@@ -86,6 +86,8 @@ function applyTheme() {
 }
 applyTheme();
 document.documentElement.classList.toggle('noanim', ls.get('anim', true) === false);
+function applyIcons() { const m = ls.get('icons', 'flat'); setIconMode(m); document.documentElement.classList.toggle('emoji', m === 'emoji'); }
+applyIcons();
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (themeSetting() === 'system') { applyTheme(); scheduleRender(); } });
 
 let toastTimer = null;
@@ -706,13 +708,13 @@ function viewQuick() {
   </main>${tripTabs('')}`;
 }
 let utTimer = null;
-function undoToast(title, sub, id) {
+function undoToast(title, sub, id, opts) {
   let el = $('#utoast');
   if (!el) { el = document.createElement('div'); el.id = 'utoast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.innerHTML = `<span class="ck">${ico.check}</span><span class="grow"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${id ? `<button data-act="undo" data-id="${esc(id)}">Cofnij</button>` : ''}`;
+  el.innerHTML = `<span class="ck">${ico.check}</span><span class="grow"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${id && opts && opts.describe ? `<button class="ut-desc" data-act="q-desc" data-id="${esc(id)}">✎ Opis</button>` : ''}${id ? `<button data-act="undo" data-id="${esc(id)}">Cofnij</button>` : ''}`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(utTimer);
-  utTimer = setTimeout(() => el.classList.remove('show'), 5000);
+  utTimer = setTimeout(() => el.classList.remove('show'), opts && opts.describe ? 7000 : 5000);
 }
 function quickSave(cat) {
   const q = S.q, t = S.trip;
@@ -724,7 +726,7 @@ function quickSave(cat) {
   ls.set('lastCur:' + t.id, q.currency);
   q.amount = ''; qUpdate();
   if (navigator.vibrate) navigator.vibrate(20);
-  undoToast(`${cat} · ${money(amount, q.currency)}`, `Zapisano · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id);
+  undoToast(`${cat} · ${money(amount, q.currency)}`, `Zapisano · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id, { describe: true, cat });
 }
 function addWithCat(cat) {
   if (!S.trip || !isOpen()) return;
@@ -1035,6 +1037,11 @@ function viewSettings() {
       <button class="${autoUpd() ? '' : 'on'}" data-act="auto-upd" data-v="0">Pytaj mnie</button>
     </div>
     <p class="muted small seg-note">${autoUpd() ? 'Nowa wersja instaluje się sama, gdy aplikacja jest w tle – bez mrugania ekranu.' : 'Gdy pojawi się nowa wersja, zobaczysz przycisk „Zainstaluj”.'}</p>` : ''}
+    <div class="label">Ikony wydatków</div>
+    <div class="seg">
+      <button class="${ls.get('icons', 'flat') !== 'emoji' ? 'on' : ''}" data-act="icons" data-v="flat">Proste</button>
+      <button class="${ls.get('icons', 'flat') === 'emoji' ? 'on' : ''}" data-act="icons" data-v="emoji">Realistyczne 🚕☕</button>
+    </div>
     <div class="label">Motyw aplikacji</div>
     <div class="seg">
       <button class="${th === 'system' ? 'on' : ''}" data-act="theme" data-v="system">Systemowy</button>
@@ -1724,7 +1731,15 @@ const actions = {
     toast('Oznaczono jako oddane');
     setTimeout(() => { if (S.trip && isSettled(S.trip, S.expenses)) toast('Wszyscy rozliczeni ✓', 3500); }, 1500);
   },
-  'undo-paid': async (el) => { if (await ask({ tone: 'warn', title: 'Cofnąć zwrot?', text: 'Ten przelew wróci do listy „Do oddania”.', ok: 'Cofnij zwrot' })) store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); },
+  'undo-paid': async (el) => {
+    const e = S.expenses.find((x) => x.id === el.dataset.id);
+    const wasSettled = settledNow();
+    const html = (e ? `<div class="dlg-xfer"><span>${avatar(e.payer, 'sm')}<b>${esc(mNameFull(e.payer))}</b></span><i>→</i><span>${avatar(e.recipient, 'sm')}<b>${esc(mNameFull(e.recipient))}</b></span></div><div class="dlg-amt warn">${money(e.amount, e.currency)}</div>` : '')
+      + `<ul class="dlg-list"><li>Ta kwota zniknie z „Już oddane” i wróci do <b>„Do oddania”</b>.</li>`
+      + (wasSettled ? `<li>Wyjazd przestanie być rozliczony – dostanie status <b>„Nierozliczony”</b>, a dodawanie wydatków znów będzie możliwe.</li>` : '')
+      + `<li>Zmiana od razu pojawi się u wszystkich uczestników i w widżetach.</li><li>Wydatki się nie zmieniają – możesz potem znowu oznaczyć zwrot.</li></ul>`;
+    if (await ask({ tone: 'warn', title: 'Cofnąć oddanie pieniędzy?', html, ok: 'Tak, cofnij' })) store.deleteExpense(S.trip.id, el.dataset.id).then(() => toast('Cofnięto – kwota wróciła do „Do oddania”')).catch(fail);
+  },
   'share-result': async () => {
     const t = S.trip, b = computeBalances(t, S.expenses), tr = settle(b.balance);
     const lines = [`Rozliczenie: ${t.title}`, `Koszt wyjazdu: ${fmt(b.total)} zł (na osobę ${fmt(b.total / (totalWeight(t) || 1))} zł)`, ''];
@@ -1756,6 +1771,7 @@ const actions = {
     else copyText(text + '\n' + url, 'Skopiowano zaproszenie');
   },
   'auto-upd': (el) => { const on = el.dataset.v === '1'; ls.set('autoUpd', on); render(); toast(on ? 'Aktualizacje automatyczne' : 'Aplikacja zapyta przed aktualizacją'); if (on && S.updateReady) S.updateReady.ask = false; },
+  icons: (el) => { ls.set('icons', el.dataset.v); applyIcons(); render(); toast(el.dataset.v === 'emoji' ? 'Ikony realistyczne – jak w widżetach' : 'Ikony proste'); },
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
   'apply-update': () => applyUpdate(true),
   'check-update': () => checkUpdate(true),
@@ -1867,6 +1883,15 @@ const actions = {
   qpayer: (el) => { S.q.payer = el.dataset.id; document.querySelectorAll('[data-act="qpayer"]').forEach((b) => b.classList.toggle('on', b.dataset.id === el.dataset.id)); },
   qcat: (el) => quickSave(el.dataset.v),
   qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
+  'q-desc': async (el) => {
+    const id = el.dataset.id;
+    clearTimeout(utTimer); $('#utoast')?.classList.remove('show');
+    const e = S.expenses.find((x) => x.id === id);
+    const cat = e ? e.category : '';
+    const txt = await ask({ tone: 'info', icon: 'edit', title: `Opis: ${cat || 'wydatek'}`, text: 'Co to było? Opis pojawi się w liście zamiast samej kategorii.', input: { value: e && e.desc !== e.category ? e.desc : '', placeholder: 'np. Bolt z hotelu na basen' }, ok: 'Zapisz' });
+    if (txt == null) return;
+    store.updateExpense(S.trip.id, id, { desc: txt.trim() || cat }).then(() => toast('Opis zapisany')).catch(fail);
+  },
   undo: (el) => { store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); $('#utoast')?.classList.remove('show'); toast('Cofnięto'); },
   member: (el) => { S.msheet = el.dataset.id; renderMemberSheet(); },
   'msheet-close': () => { S.msheet = null; closePicker(); },

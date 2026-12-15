@@ -1037,3 +1037,16 @@ html.noanim .dlg, html.noanim .dlg-ov { transition: none; }
 .badge.settle { color: var(--blue); }
 .exp .a em.badge { display: inline-block; font-style: normal; margin: 5px 0 1px; font-size: 9.5px; padding: 2px 6px; letter-spacing: .08em; }
 .seg-note { margin: 6px 4px 0; line-height: 1.4; }
+
+/* realistyczne ikony (emoji) */
+.emo { line-height: 1; display: inline-block; font-family: "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Samsung Color Emoji",sans-serif; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+html.emoji .exp .ei { background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.03)) , var(--card2); border: 1px solid var(--line); box-shadow: none; }
+html.emoji .catgrid .ci { background: var(--card2) !important; }
+html.emoji .qcat .emo { margin-bottom: 1px; }
+/* okno „cofnij oddanie” */
+.dlg-amt.warn { color: var(--warn); }
+.dlg-list { text-align: left; margin: 14px 2px 0; padding: 0 0 0 18px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.dlg-list li { margin: 4px 0; }
+.dlg-list b { color: var(--ink); font-weight: 650; }
+/* przycisk „Opis” w powiadomieniu po zapisaniu */
+#utoast .ut-desc { background: var(--blue-l) !important; color: var(--blue) !important; }

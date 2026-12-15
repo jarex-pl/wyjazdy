@@ -109,7 +109,14 @@ export function iconKey(e) {
   return 'other';
 }
 
+/** Realistyczne ikony (emoji telefonu – jak w widżetach). */
+export const EMOJI = { food: '🍽️', coffee: '☕', fuel: '⛽', car: '🚗', parking: '🅿️', cart: '🛒', bed: '🛏️', plane: '✈️', ticket: '🎟️',
+  star: '⭐', bus: '🚌', loan: '🤝', transfer: '💸', drink: '🍷', icecream: '🍦', beach: '🏖️', gift: '🎁', health: '💊', taxi: '🚕',
+  train: '🚆', ship: '⛴️', bike: '🚲', museum: '🏛️', spa: '🏊', tip: '💁', phone: '📶', laundry: '🧺', money: '💱', trip: '🗺️', other: '📦' };
+let iconMode = 'flat';
+export function setIconMode(m) { iconMode = m === 'emoji' ? 'emoji' : 'flat'; }
 export function iconSvg(key, size = 20, color) {
+  if (iconMode === 'emoji') return `<span class="emo" style="font-size:${Math.round(size * 1.15)}px" aria-hidden="true">${EMOJI[key] || EMOJI.other}</span>`;
   const [d, c] = ICONS[key] || ICONS.other;
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color || c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 }
