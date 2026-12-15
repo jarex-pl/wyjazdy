@@ -1556,7 +1556,7 @@ async function receiptQuickFlow(file) {
   window.__rcCur = (v) => { cur = v; document.querySelectorAll('.rc-cur button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); const s2 = document.getElementById('rc-sym'); if (s2) s2.textContent = sym(v); };
   const found = o && o.amount > 0;
   const otherCur = o && o.currency && o.currency !== 'PLN' && o.currency !== fx ? o.currency : null;
-  const ok = await ask({ tone: found ? 'ok' : 'warn', icon: found ? 'ok' : 'edit', ok: 'Dalej – za co?',
+  const dlg = ask({ tone: found ? 'ok' : 'warn', icon: found ? 'ok' : 'edit', ok: 'Dalej – za co?',
     title: found ? 'Kwota z paragonu' : 'Nie odczytałem kwoty',
     html: `<div class="rc-amt"><input id="rc-amount" inputmode="decimal" autocomplete="off" value="${found ? esc(amtStr(o.amount)) : ''}" placeholder="0,00"><span id="rc-sym">${esc(sym(cur))}</span></div>
       ${fx !== 'PLN' ? `<div class="rc-cur"><button class="${cur === fx ? 'on' : ''}" data-v="${esc(fx)}" onclick="__rcCur('${esc(fx)}')">${esc(sym(fx))} ${fx === 'EUR' ? 'Euro' : esc(fx)}</button><button class="${cur === 'PLN' ? 'on' : ''}" data-v="PLN" onclick="__rcCur('PLN')">zł Złotówki</button></div>` : ''}
@@ -1564,6 +1564,12 @@ async function receiptQuickFlow(file) {
       ${otherCur ? `<p class="small" style="color:var(--warn)">Paragon jest w ${esc(otherCur)}, a wyjazd liczy w ${esc(fx)} i zł – przelicz kwotę.</p>` : ''}
       <div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
       <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Paragon"></div>` });
+  // „Dalej” aktywne dopiero, gdy jest poprawna kwota
+  const inp = $('#rc-amount'), okb = document.querySelector('#dlg-root .dlg-ok');
+  const valid = () => parseFloat((inp.value || '').replace(/\s/g, '').replace(',', '.')) > 0;
+  const sync = () => { okb.disabled = !valid(); okb.textContent = valid() ? 'Dalej – za co?' : 'Wpisz kwotę'; };
+  if (inp && okb) { inp.addEventListener('input', sync); inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && valid()) okb.click(); }); sync(); if (!found) setTimeout(() => inp.focus(), 250); }
+  const ok = await dlg;
   const typed = ($('#rc-amount')?.value || '').replace(/\s/g, '');
   if (!ok || S.q !== q) return;
   const v = parseFloat(typed.replace(',', '.'));
