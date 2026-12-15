@@ -160,7 +160,7 @@ function forgetTrip(code) {
   removeWidgetTrip(code);
   if (leadCode() === code) ls.set('leadTrip', null);
   ls.set('history', ls.get('history', []).filter((x) => x.code !== code));
-  ['me:', 'thumb:', 'thumbSig:', 'lastCur:', 'myCover:', 'myThumb:'].forEach((k) => { try { localStorage.removeItem(k + code); } catch (e) {} });
+  ['me:', 'thumb:', 'thumbSig:', 'lastCur:', 'myCover:', 'myThumb:', 'snap:', 'wph:', 'wphs:'].forEach((k) => { try { localStorage.removeItem(k + code); } catch (e) {} });
   if (ls.get('lastTrip', null) === code) { const h = ls.get('history', []); ls.set('lastTrip', h[0] ? h[0].code : null); }
   delete PH.res['hist:' + code];
 }

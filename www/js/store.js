@@ -123,6 +123,8 @@ class FirebaseStore {
       if (++n % 400 === 0) { await batch.commit(); batch = fb.writeBatch(this.db); }
     }
     await batch.commit();
+    // zdjęcia paragonów z osobnej kolekcji (jeśli kiedyś tam trafiły)
+    try { const rs = await fb.getDocs(fb.collection(this.db, 'trips', code, 'receipts')); for (const d of rs.docs) await fb.deleteDoc(d.ref); } catch (e) {}
     try { await fb.deleteDoc(fb.doc(this.db, 'trips', code, 'private', 'admin')); } catch (e) {}
     await fb.deleteDoc(this.tripRef(code));
   }
