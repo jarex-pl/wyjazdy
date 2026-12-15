@@ -1088,10 +1088,12 @@ html.emoji .qcat .emo { margin-bottom: 1px; }
 .rv-top { display: flex; align-items: center; gap: 10px; padding: calc(10px + var(--st)) 12px 10px 18px; }
 .rv-top b { font-size: 17px; }
 .rv-top .muted { flex: 1; }
-.rv-scroll { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 8px 8px calc(16px + var(--sb)); }
-.rv-scroll img { width: 100%; max-width: 640px; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.6); }
-#rviewer.zoom .rv-scroll { display: block; }
-#rviewer.zoom .rv-scroll img { width: 220%; max-width: none; }
+.rv-stage { flex: 1; position: relative; overflow: hidden; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 8px; user-select: none; -webkit-user-select: none; }
+.rv-stage img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.6); transform-origin: center center; will-change: transform; -webkit-user-drag: none; pointer-events: none; }
+.rv-bar { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 12px calc(12px + var(--sb)); }
+.rv-bar button { min-width: 48px; height: 44px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font: 700 20px var(--serif); padding: 0 14px; }
+.rv-bar button[data-rv="fit"] { font-size: 14.5px; }
+.rv-bar span { min-width: 56px; text-align: center; color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 
 /* powiadomienie po zapisaniu: przyciski w drugim wierszu */
 #utoast { flex-direction: column; align-items: stretch; gap: 10px; }

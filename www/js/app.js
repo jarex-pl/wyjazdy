@@ -1516,15 +1516,88 @@ function openReceiptViewer(src) {
   if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
   let v = document.getElementById('rviewer');
   if (!v) { v = document.createElement('div'); v.id = 'rviewer'; document.body.appendChild(v); }
-  v.innerHTML = `<div class="rv-top"><b>Paragon</b><span class="muted small">stuknij, aby powiększyć</span><button class="ibtn" data-rv="close" aria-label="Zamknij">${ico.close}</button></div>
-    <div class="rv-scroll"><img src="${src}" alt="Paragon" data-rv="zoom"></div>`;
+  v.innerHTML = `<div class="rv-top"><b>Paragon</b><span class="muted small">rozsuń palce lub stuknij 2×</span><button class="ibtn" data-rv="close" aria-label="Zamknij">${ico.close}</button></div>
+    <div class="rv-stage"><img src="${src}" alt="Paragon" draggable="false"></div>
+    <div class="rv-bar"><button data-rv="out" aria-label="Pomniejsz">−</button><span id="rv-pct">100%</span><button data-rv="in" aria-label="Powiększ">+</button><button data-rv="fit">Dopasuj</button></div>`;
   v.classList.add('show');
+  const stage = v.querySelector('.rv-stage'), img = stage.querySelector('img'), pct = v.querySelector('#rv-pct');
+  // stan: skala + przesunięcie (piksele ekranu, środek obrazka względem środka sceny)
+  let sc = 1, tx = 0, ty = 0;
+  const MIN = 1, MAX = 6;
+  const clamp = () => {
+    const r = stage.getBoundingClientRect(), bw = img.offsetWidth * sc, bh = img.offsetHeight * sc;
+    const mx = Math.max(0, (bw - r.width) / 2), my = Math.max(0, (bh - r.height) / 2);
+    tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  };
+  const apply = (anim) => {
+    clamp();
+    img.style.transition = anim ? 'transform .2s ease' : 'none';
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${sc})`;
+    pct.textContent = Math.round(sc * 100) + '%';
+  };
+  // przybliż wokół punktu (px, py) względem środka sceny
+  const zoomAt = (ns, px, py, anim) => {
+    ns = Math.min(MAX, Math.max(MIN, ns));
+    const k = ns / sc;
+    tx = px - (px - tx) * k; ty = py - (py - ty) * k; sc = ns;
+    if (sc === 1) { tx = 0; ty = 0; }
+    apply(anim);
+  };
+  const center = (cx, cy) => { const r = stage.getBoundingClientRect(); return [cx - (r.left + r.width / 2), cy - (r.top + r.height / 2)]; };
+  const pts = new Map();
+  let start = null, lastTap = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      start = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), sc, mid: center((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), tx, ty };
+    } else if (pts.size === 1) {
+      start = { x: e.clientX, y: e.clientY, tx, ty, moved: false };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size >= 2 && start && start.d) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = center((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      const ns = Math.min(MAX, Math.max(MIN, start.sc * d / start.d)), k = ns / start.sc;
+      sc = ns; tx = mid[0] - (start.mid[0] - start.tx) * k; ty = mid[1] - (start.mid[1] - start.ty) * k;
+      apply(false);
+    } else if (pts.size === 1 && start && start.x !== undefined) {
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (Math.abs(dx) + Math.abs(dy) > 6) start.moved = true;
+      if (sc > 1) { tx = start.tx + dx; ty = start.ty + dy; apply(false); }
+    }
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pts.size === 1) { const [p] = [...pts.values()]; start = { x: p[0], y: p[1], tx, ty, moved: true }; return; }
+    if (pts.size === 0) {
+      if (start && start.x !== undefined && !start.moved) {           // stuknięcie
+        const now = Date.now();
+        if (now - lastTap < 320) { const [px, py] = center(e.clientX, e.clientY); zoomAt(sc > 1.05 ? 1 : 2.5, px, py, true); lastTap = 0; }
+        else lastTap = now;
+      }
+      start = null;
+    }
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); const [px, py] = center(e.clientX, e.clientY); zoomAt(sc * (e.deltaY < 0 ? 1.15 : 1 / 1.15), px, py, false); }, { passive: false });
   v.onclick = (e) => {
     const k = e.target.closest('[data-rv]'); if (!k) return;
-    if (k.dataset.rv === 'close') closeReceiptViewer(); else v.classList.toggle('zoom');
+    const a = k.dataset.rv;
+    if (a === 'close') closeReceiptViewer();
+    else if (a === 'in') zoomAt(sc * 1.5, 0, 0, true);
+    else if (a === 'out') zoomAt(sc / 1.5, 0, 0, true);
+    else if (a === 'fit') zoomAt(1, 0, 0, true);
   };
+  apply(false);
 }
-function closeReceiptViewer() { const v = document.getElementById('rviewer'); if (v) { v.classList.remove('show', 'zoom'); v.innerHTML = ''; } }
+function closeReceiptViewer() { const v = document.getElementById('rviewer'); if (v) { v.classList.remove('show'); v.innerHTML = ''; } }
 function closeAdd() { S.add = null; const r = $('#sheet-root'); if (r) r.innerHTML = ''; document.body.classList.remove('no-scroll'); }
 const amountValue = () => { const v = parseFloat((S.add.amount || '0').replace(',', '.')); return isNaN(v) ? 0 : v; };
 function amountText() {
