@@ -311,7 +311,7 @@ function renderUpdBar() {
 const PH = { res: {}, loaded: {} };
 function photoBox(key, country, cls = '', extra = '') {
   const r = PH.res[key];
-  const img = r && r.src ? `<img class="ph ${PH.loaded[r.src] ? 'ok' : ''}" src="${esc(r.src)}" alt="" onload="this.classList.add('ok')">` : '';
+  const img = r && r.src ? `<img class="ph ${PH.loaded[r.src] ? 'ok' : ''}" src="${esc(r.src)}" alt="" decoding="async" onload="this.classList.add('ok')">` : '';
   const cr = r && r.src && /hero|coverbox/.test(cls) ? creditHtml(r, esc) : '';
   return `<div class="photo ${cls}" data-photo="${esc(key)}" data-country="${esc(country || 'eu')}">${artSvg(country || 'eu', true)}${img}${cr}${extra}`;
 }
@@ -323,7 +323,7 @@ async function hydratePhotos() {
     let p = null;
     try {
       if (key.startsWith('trip:') && S.trip && myCover(S.trip.id)) p = { src: myCover(S.trip.id), own: true };
-      else if (key.startsWith('trip:') && S.trip) p = await tripPhoto(S.trip, 1280);
+      else if (key.startsWith('trip:') && S.trip) p = await tripPhoto(S.trip, 960);
       else if (key.startsWith('hist:') && ls.get('myThumb:' + key.split(':')[1], null)) p = { src: ls.get('myThumb:' + key.split(':')[1], null), own: true };
       else if (key.startsWith('hist:')) {
         const code = key.split(':')[1];
@@ -339,7 +339,7 @@ async function hydratePhotos() {
       document.querySelectorAll(`[data-photo="${CSS.escape(key)}"]`).forEach((box) => {
         if (box.querySelector('img.ph')) return;
         const img = document.createElement('img');
-        img.className = 'ph'; img.alt = '';
+        img.className = 'ph'; img.alt = ''; img.decoding = 'async';
         img.onload = () => { img.classList.add('ok'); PH.loaded[p.src] = true; };
         img.src = p.src;
         box.appendChild(img);
@@ -702,7 +702,7 @@ function viewQuick() {
     <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="crow"><span class="c" id="q-conv">${qConv(q)}</span>${qDateChip(q)}</div></div>
     <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('')}</div>
     <div class="keypad q">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map((x) => `<button data-act="qkey" data-k="${x}">${x}</button>`).join('')}<button data-act="qkey" data-k="del" aria-label="Usuń cyfrę">${ico.bksp}</button></div>
-    <div class="qcats">${quickTiles(t).map((c) => { const k = iconKey({ category: c }); return `<button class="qcat" data-act="qcat" data-v="${esc(c)}" style="--h:${hue(k)}">${iconSvg(k, 24, 'currentColor')}<span>${esc(c)}</span></button>`; }).join('')}
+    <div class="qcats">${quickTiles(t).map((c) => { const k = iconKey({ category: c }); return `<button class="qcat ${S.qPicked && S.qPicked.cat === c && Date.now() < S.qPicked.until ? 'picked' : ''}" data-act="qcat" data-v="${esc(c)}" style="--h:${hue(k)}">${iconSvg(k, 24, 'currentColor')}<span>${esc(c)}</span></button>`; }).join('')}
       <button class="qcat" data-act="qmore" style="--h:${hue('other')}">${ico.dots}<span>Więcej…</span></button></div>
     <p class="qhint">Kwota → kategoria = zapisane</p>
   </main>${tripTabs('')}`;
@@ -711,10 +711,16 @@ let utTimer = null;
 function undoToast(title, sub, id, opts) {
   let el = $('#utoast');
   if (!el) { el = document.createElement('div'); el.id = 'utoast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.innerHTML = `<span class="ck">${ico.check}</span><span class="grow"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${id && opts && opts.describe ? `<button class="ut-desc" data-act="q-desc" data-id="${esc(id)}">✎ Opis</button>` : ''}${id ? `<button data-act="undo" data-id="${esc(id)}">Cofnij</button>` : ''}`;
+  const more = id && opts && opts.describe;
+  el.classList.toggle('two', !!more);
+  el.innerHTML = `<div class="ut-top"><span class="ck">${opts && opts.icon ? `<span class="ut-ic">${opts.icon}</span>` : ico.check}</span><span class="grow"><b>${esc(title)}</b><span>${esc(sub)}</span></span>${!more && id ? `<button data-act="undo" data-id="${esc(id)}">Cofnij</button>` : ''}</div>
+    ${more ? `<div class="ut-btns"><button class="ut-desc" data-act="q-desc" data-id="${esc(id)}">✎ Opis</button>
+      <label class="ut-cam" onclick="clearTimeout(window.__utT)">📷 Paragon<input type="file" accept="image/*" capture="environment" hidden data-change="q-rcpt-file" data-id="${esc(id)}"></label>
+      <button data-act="undo" data-id="${esc(id)}">Cofnij</button></div>` : ''}`;
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(utTimer);
-  utTimer = setTimeout(() => el.classList.remove('show'), opts && opts.describe ? 7000 : 5000);
+  utTimer = setTimeout(() => el.classList.remove('show'), opts && opts.describe ? 8000 : 5000);
+  window.__utT = utTimer;
 }
 function quickSave(cat) {
   const q = S.q, t = S.trip;
@@ -726,7 +732,7 @@ function quickSave(cat) {
   ls.set('lastCur:' + t.id, q.currency);
   q.amount = ''; qUpdate();
   if (navigator.vibrate) navigator.vibrate(20);
-  undoToast(`${cat} · ${money(amount, q.currency)}`, `Zapisano · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id, { describe: true, cat });
+  undoToast(`${cat} · ${money(amount, q.currency)}`, `Za co: ${cat} · ${mName(q.payer)} · po równo${q.date && q.date !== todayISO() ? ' · ' + fmtDate(q.date) : ''}`, id, { describe: true, cat, icon: iconSvg(iconKey({ category: cat }), 20, 'currentColor') });
 }
 function addWithCat(cat) {
   if (!S.trip || !isOpen()) return;
@@ -1072,6 +1078,11 @@ function viewSettings() {
       <button class="${th === 'light' ? 'on' : ''}" data-act="theme" data-v="light">Jasny</button>
       <button class="${th === 'dark' ? 'on' : ''}" data-act="theme" data-v="dark">Ciemny</button>
     </div>
+    ${isNative ? `<div class="label">Zdjęcie wyjazdu w widżecie</div>
+    <div class="seg">
+      <button class="${ls.get('wphoto', true) !== false ? 'on' : ''}" data-act="wphoto" data-v="1">Ze zdjęciem</button>
+      <button class="${ls.get('wphoto', true) === false ? 'on' : ''}" data-act="wphoto" data-v="0">Bez zdjęcia</button>
+    </div>` : ''}
     <div class="label">Wygląd widżetów${isNative ? '' : ' (aplikacja Android)'}</div>
     <section class="card"><div class="swatches">${WSTYLES.map(([k, n]) => `<button class="sw ${ws === k ? 'on' : ''}" data-act="wstyle" data-v="${k}"><i class="w-${k}"></i>${n}</button>`).join('')}</div>
       <p class="muted small">Widżety dodasz, przytrzymując palec na ekranie głównym → Widżety → Wyjazdy.</p></section>
@@ -1347,6 +1358,90 @@ function shrinkReceipt(file, maxW, maxH) {
     img.src = url;
   });
 }
+/* ---- „Skan” paragonu: automatycznie znajduje jasną kartkę na zdjęciu, przycina i wybiela tło ---- */
+function loadImage(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Nie udało się wczytać zdjęcia')); i.src = src; }); }
+function findPaper(img) {
+  const W = 320, sc = Math.min(1, W / Math.max(img.width, img.height));
+  const w = Math.max(8, Math.round(img.width * sc)), h = Math.max(8, Math.round(img.height * sc));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data, n = w * h, lum = new Uint8Array(n), hist = new Array(256).fill(0);
+  for (let i = 0; i < n; i++) { const v = (px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114) | 0; lum[i] = v; hist[v]++; }
+  // próg Otsu
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sB = 0, wB = 0, best = 0, th = 128;
+  for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = n - wB; if (!wF) break; sB += t * hist[t];
+    const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+  // największy jasny obszar (kartka)
+  const seen = new Uint8Array(n); let bestBox = null, bestCnt = 0;
+  const stack = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (seen[i] || lum[i] <= th) continue;
+    let sp = 0, cnt = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; stack[sp++] = i; seen[i] = 1;
+    while (sp) { const k = stack[--sp], x = k % w, y = (k / w) | 0; cnt++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      const nb = [k - 1, k + 1, k - w, k + w];
+      for (let j = 0; j < 4; j++) { const q = nb[j]; if (q < 0 || q >= n || seen[q] || lum[q] <= th) continue; if ((j === 0 && x === 0) || (j === 1 && x === w - 1)) continue; seen[q] = 1; stack[sp++] = q; } }
+    if (cnt > bestCnt) { bestCnt = cnt; bestBox = [x0, y0, x1, y1]; }
+  }
+  if (!bestBox || bestCnt < n * 0.12) return null;
+  const [x0, y0, x1, y1] = bestBox, area = (x1 - x0 + 1) * (y1 - y0 + 1);
+  if (area > n * 0.94) return null;                 // kartka zajmuje całe zdjęcie – nie ma czego przycinać
+  const m = 0.015;
+  return { x: Math.max(0, x0 / w - m), y: Math.max(0, y0 / h - m), w: Math.min(1, (x1 - x0 + 1) / w + 2 * m), h: Math.min(1, (y1 - y0 + 1) / h + 2 * m) };
+}
+async function scanReceipt(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(url);
+    const box = findPaper(img) || { x: 0, y: 0, w: 1, h: 1 };
+    const sx = box.x * img.width, sy = box.y * img.height, sw = Math.min(img.width - sx, box.w * img.width), sh = Math.min(img.height - sy, box.h * img.height);
+    const sc = Math.min(1, 1000 / sw, 1500 / sh);
+    const cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
+    const g = cv.getContext('2d'); g.drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    const orig = jpegUnder(cv);
+    // wygląd „skanu”: szarość + rozciągnięcie kontrastu, tło do bieli
+    const id = g.getImageData(0, 0, cv.width, cv.height), d = id.data, hist = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; d[i] = v; hist[v]++; }
+    const tot = d.length / 4; let acc = 0, lo = 0, hi = 255;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > tot * 0.02) { lo = v; break; } }
+    acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > tot * 0.35) { hi = v; break; } }
+    const span = Math.max(30, hi - lo);
+    for (let i = 0; i < d.length; i += 4) { let v = (d[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, 1.35); d[i] = d[i + 1] = d[i + 2] = v; }
+    // ciemne tło (stół) w rogach po przycięciu → białe
+    const W = cv.width, H = cv.height, N = W * H, mark = new Uint8Array(N), st = new Int32Array(N); let sp = 0;
+    const push = (k) => { if (!mark[k] && d[k * 4] < 120) { mark[k] = 1; st[sp++] = k; } };
+    for (let x = 0; x < W; x++) { push(x); push((H - 1) * W + x); }
+    for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+    while (sp) { const k = st[--sp], x = k % W; d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = 255;
+      if (x > 0) push(k - 1); if (x < W - 1) push(k + 1); if (k >= W) push(k - W); if (k < N - W) push(k + W); }
+    g.putImageData(id, 0, 0);
+    return { scan: jpegUnder(cv), orig, cropped: box.w < 1 || box.h < 1 };
+  } finally { URL.revokeObjectURL(url); }
+}
+function jpegUnder(cv, max = 240000) {
+  let q = 0.7, d = cv.toDataURL('image/jpeg', q);
+  while (d.length > max && q > 0.35) { q -= 0.08; d = cv.toDataURL('image/jpeg', q); }
+  if (d.length > max) { const c2 = document.createElement('canvas'); c2.width = Math.round(cv.width * 0.8); c2.height = Math.round(cv.height * 0.8); c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height); return jpegUnder(c2, max); }
+  return d;
+}
+/** Zdjęcie → automatyczny skan → podgląd z wyborem „Skan / Oryginał”. Zwraca wybrane zdjęcie albo null. */
+async function pickReceipt(file) {
+  toast('Skanuję paragon…', 1500);
+  let r;
+  try { r = await scanReceipt(file); } catch (e) { fail(e); return null; }
+  let choice = 'scan';
+  window.__rcPick = (v) => {
+    choice = v;
+    const im = document.getElementById('rc-prev'); if (im) im.src = v === 'scan' ? r.scan : r.orig;
+    document.querySelectorAll('.rc-tg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  };
+  const ok = await ask({ tone: 'ok', icon: 'ok', title: r.cropped ? 'Paragon wykadrowany' : 'Paragon', ok: 'Zapisz paragon',
+    html: `<div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
+      <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Podgląd paragonu"></div>
+      <p class="small">${r.cropped ? 'Brzegi kartki znalezione automatycznie.' : 'Nie znalazłem wyraźnych brzegów – zostaje całe zdjęcie.'} Wybierz wersję, która jest czytelniejsza.</p>` });
+  return ok ? (choice === 'scan' ? r.scan : r.orig) : null;
+}
 function openReceiptViewer(src) {
   if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
   let v = document.getElementById('rviewer');
@@ -1412,7 +1507,7 @@ function renderAdd() {
         <div class="amount ${amountClass()}" id="add-amount">${amountText()}<span class="caret"></span><small>${esc(sym(a.currency))}</small></div>
         <div class="conv" id="add-conv">${convText()}</div>
       </button>
-      ${a.split !== 'transfer' ? `<div class="cats">${cats.map((c) => `<button class="cat ${a.category === c ? 'on' : ''}" data-act="add-cat" data-v="${esc(c)}" style="--h:${hue(iconKey({ category: c }))}">${iconSvg(iconKey({ category: c }), 18, 'currentColor')}${esc(c)}</button>`).join('')}<button class="cat more" data-act="pick" data-v="cat">${ico.dots} Więcej (${all.length})</button></div>` : ''}
+      ${a.split !== 'transfer' ? `<div class="flabel zaco">Za co: <b>${esc(a.category || '— wybierz —')}</b></div><div class="cats">${cats.map((c) => `<button class="cat ${a.category === c ? 'on' : ''}" data-act="add-cat" data-v="${esc(c)}" style="--h:${hue(iconKey({ category: c }))}">${iconSvg(iconKey({ category: c }), 18, 'currentColor')}${esc(c)}</button>`).join('')}<button class="cat more" data-act="pick" data-v="cat">${ico.dots} Więcej (${all.length})</button></div>` : ''}
       <input id="add-desc" class="input" placeholder="${a.split === 'transfer' ? 'Opis (opcjonalnie)' : 'Opis, np. kolacja w trattorii'}" value="${esc(a.desc)}" data-change="add-desc" list="add-sugg" enterkeyhint="done" autocomplete="off">
       ${rcptBlock(a)}
       <datalist id="add-sugg">${Array.from(new Set(S.expenses.map((e) => e.desc).filter(Boolean))).slice(0, 40).map((d) => `<option value="${esc(d)}">`).join('')}</datalist>
@@ -1557,6 +1652,18 @@ function oweData(b, me) {
   return { title: 'Rozliczenie', who: settledNow() ? '✓ Rozliczone' : 'Wszyscy na zero', amount: '', sign: 'pos', extra: settledNow() ? 'Nikt nikomu nic nie jest winien' : '' };
 }
 function widgetPhoto(t) {
+  if (ls.get('wphoto', true) === false) return {};       // w ustawieniach: widżet bez zdjęcia
+  const r = widgetPhotoNow(t);
+  if (r.photoKey) { if (!r.photoData) ls.set('wph:' + t.id, r); return r; }
+  // Zdjęcie jeszcze się nie wczytało – pobierz je w tle i do tego czasu zostaw poprzednie (bez ciemnego tła).
+  const key = 'trip:' + t.id + ':' + coverSig(t);
+  if (PH.res[key] === undefined) {
+    PH.res[key] = null;
+    tripPhoto(t, 960).then((p) => { PH.res[key] = p; scheduleWidget(); }).catch(() => {});
+  }
+  return ls.get('wph:' + t.id, {});
+}
+function widgetPhotoNow(t) {
   const c = t.cover || {};
   const mt = ls.get('myThumb:' + t.id, null);
   if (mt) return { photoKey: 'my:' + t.id + ':' + mt.length, photoData: mt.replace(/^data:image\/\w+;base64,/, '') };
@@ -1891,6 +1998,7 @@ const actions = {
     else copyText(text + '\n' + url, 'Skopiowano zaproszenie');
   },
   'auto-upd': (el) => { const on = el.dataset.v === '1'; ls.set('autoUpd', on); render(); toast(on ? 'Aktualizacje automatyczne' : 'Aplikacja zapyta przed aktualizacją'); if (on && S.updateReady) S.updateReady.ask = false; },
+  wphoto: (el) => { const on = el.dataset.v === '1'; ls.set('wphoto', on); render(); scheduleWidget(); toast(on ? 'Widżet pokaże zdjęcie wyjazdu' : 'Widżet bez zdjęcia – ciemne tło'); },
   icons: (el) => { ls.set('icons', el.dataset.v); applyIcons(); render(); toast(el.dataset.v === 'emoji' ? 'Ikony realistyczne – jak w widżetach' : 'Ikony proste'); },
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
   'apply-update': () => applyUpdate(true),
@@ -2001,7 +2109,14 @@ const actions = {
   qkey: (el) => qKey(el.dataset.k),
   qcur: (el) => { S.q.currency = el.dataset.v; render(); },
   qpayer: (el) => { S.q.payer = el.dataset.id; document.querySelectorAll('[data-act="qpayer"]').forEach((b) => b.classList.toggle('on', b.dataset.id === el.dataset.id)); },
-  qcat: (el) => quickSave(el.dataset.v),
+  qcat: (el) => {
+    if (!(round2(qValue(S.q)) > 0)) { toast('Najpierw wpisz kwotę'); return; }
+    S.qPicked = { cat: el.dataset.v, until: Date.now() + 1500 };
+    document.querySelectorAll('.qcat.picked').forEach((b) => b.classList.remove('picked'));
+    el.classList.add('picked');
+    setTimeout(() => { S.qPicked = null; document.querySelectorAll('.qcat.picked').forEach((b) => b.classList.remove('picked')); }, 1500);
+    quickSave(el.dataset.v);
+  },
   qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; if (q.date) S.add.date = q.date; renderAdd(); openPicker('cat'); } },
   'q-desc': async (el) => {
     const id = el.dataset.id;
@@ -2123,15 +2238,21 @@ function resetTripPhotos(id) {
 function setCover(cover) { store.updateTrip(S.trip.id, { cover }).then(() => toast('Zmieniono okładkę')).catch(fail); }
 
 const changes = {
+  'q-rcpt-file': async (el) => {
+    const f = el.files && el.files[0], id = el.dataset.id;
+    el.value = '';
+    if (!f || !id || !S.trip) return;
+    const d = await pickReceipt(f);
+    if (!d) return;
+    RC[id] = d;
+    store.updateExpense(S.trip.id, id, { rcpt: d, receipt: true }).then(() => toast('Paragon dodany 📎')).catch(fail);
+  },
   'rcpt-file': async (el) => {
     const f = el.files && el.files[0];
     if (!f || !S.add) return;
-    try {
-      toast('Przygotowuję zdjęcie…', 1200);
-      let d = await shrinkReceipt(f, 1000, 1500);
-      if (d.length > 240000) d = await shrinkReceipt(f, 820, 1250);
-      if (S.add) { S.add.rc = { state: 'new', data: d }; renderAdd(); }
-    } catch (e) { fail(e); }
+    el.value = '';
+    const d = await pickReceipt(f);
+    if (d && S.add) { S.add.rc = { state: 'new', data: d }; renderAdd(); }
   },
   'q-date': (el) => {
     const v = el.value || todayISO();
@@ -2363,7 +2484,9 @@ async function applyUpdate(announce) {
   try { await U.set({ id: S.updateReady.id }); } catch (e) { console.error(e); }
 }
 // Aplikacja schowana do tła → podmieniamy ekrany niewidocznie (po powrocie już nowa wersja).
-onPause(() => { if (isNative && S.updateReady && !S.updateReady.ask && autoUpd() && !S.add) applyUpdate(false); });
+// Wybór zdjęcia / aparat chowa aplikację w tle – wtedy nie podmieniamy wersji (zdjęcie by przepadło).
+document.addEventListener('click', (e) => { if (e.target.closest('label') && e.target.closest('label').querySelector('input[type=file]')) S.fileOpen = Date.now(); }, true);
+onPause(() => { if (isNative && S.updateReady && !S.updateReady.ask && autoUpd() && !S.add && !(S.fileOpen && Date.now() - S.fileOpen < 300000)) applyUpdate(false); });
 // Po podmianie krótka informacja, że jest nowa wersja.
 if (isNative && APP_BUILD) {
   const lb = ls.get('lastBuild', 0);
