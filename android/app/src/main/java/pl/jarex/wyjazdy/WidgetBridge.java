@@ -40,6 +40,7 @@ public class WidgetBridge extends Plugin {
         String photoUrl = data.optString("photoUrl", "");
         String photoData = data.optString("photoData", "");
         boolean lead = data.optBoolean("lead", false);
+        if (data.optBoolean("isLead", false) && !data.optString("code", "").isEmpty()) WidgetUpdater.setLead(ctx, data.optString("code", ""));
         data.remove("photoData");
         data.remove("lead");
         SharedPreferences prefs = ctx.getSharedPreferences(WidgetUpdater.PREFS, Context.MODE_PRIVATE);
@@ -96,6 +97,7 @@ public class WidgetBridge extends Plugin {
     public void setCurrent(PluginCall call) {
         String code = call.getString("code", "");
         Context ctx = getContext();
+        if (code != null && !code.isEmpty()) WidgetUpdater.setLead(ctx, code);
         if (code != null && !code.isEmpty() && WidgetUpdater.readTrips(ctx).has(code)) {
             WidgetUpdater.setCurrent(ctx, code);
             WidgetUpdater.updateAll(ctx);
@@ -189,7 +191,7 @@ public class WidgetBridge extends Plugin {
 
     /** Poziom kodu natywnego tej instalacji APK. Podbij, gdy zmienia się coś w android/ –
      *  wtedy aktualizacja „bez reinstalacji” poprosi o nowy APK. */
-    static final int NATIVE_LEVEL = 9;
+    static final int NATIVE_LEVEL = 10;
     /** Najstarszy poziom natywny, na którym działa obecny kod ekranów (web.zip).
      *  Starsze APK z tym poziomem dostaną nową wersję ekranów same, bez reinstalacji. */
     static final int WEB_MIN_NATIVE = 4;

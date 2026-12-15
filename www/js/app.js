@@ -147,6 +147,14 @@ function memberTag(m) { const w = memberWeight(m); return w === 2 ? '<span class
 const paidVerb = (m) => (memberWeight(m) > 1 ? 'zapłacili' : 'zapłacił(a)');
 
 const leadCode = () => ls.get('leadTrip', null);
+/** Zdjęcie w widżecie: 'lead' – tylko wiodący (★), 'all' – wszystkie, 'none' – bez zdjęć. */
+function wpMode() { const v = ls.get('wphoto', 'lead'); return v === true ? 'all' : v === false ? 'none' : v; }
+const wpAllowed = (code) => { const m = wpMode(); return m === 'all' || (m === 'lead' && (!leadCode() || leadCode() === code)); };
+function refreshWidgetPhotos() {
+  ls.get('history', []).forEach((h) => { try { localStorage.removeItem('wphs:' + h.code); } catch (e) {} });
+  Object.keys(PH.res).filter((k) => k.startsWith('hist:')).forEach((k) => histWidgetPhoto(k.split(':')[1], PH.res[k]));
+  scheduleWidget();
+}
 function forgetTrip(code) {
   removeWidgetTrip(code);
   if (leadCode() === code) ls.set('leadTrip', null);
@@ -1087,9 +1095,11 @@ function viewSettings() {
     </div>
     ${isNative ? `<div class="label">Zdjęcie wyjazdu w widżecie</div>
     <div class="seg">
-      <button class="${ls.get('wphoto', true) !== false ? 'on' : ''}" data-act="wphoto" data-v="1">Ze zdjęciem</button>
-      <button class="${ls.get('wphoto', true) === false ? 'on' : ''}" data-act="wphoto" data-v="0">Bez zdjęcia</button>
-    </div>` : ''}
+      <button class="${wpMode() === 'lead' ? 'on' : ''}" data-act="wphoto" data-v="lead">★ Wiodący</button>
+      <button class="${wpMode() === 'all' ? 'on' : ''}" data-act="wphoto" data-v="all">Wszystkie</button>
+      <button class="${wpMode() === 'none' ? 'on' : ''}" data-act="wphoto" data-v="none">Bez zdjęć</button>
+    </div>
+    <p class="muted small seg-note">${wpMode() === 'lead' ? 'Wiodący wyjazd (★) jest w widżecie pierwszy i ze zdjęciem, pozostałe na ciemnym tle.' : wpMode() === 'all' ? 'Każdy wyjazd w widżecie ma swoje zdjęcie.' : 'Wszystkie wyjazdy na ciemnym tle.'}</p>` : ''}
     <div class="label">Wygląd widżetów${isNative ? '' : ' (aplikacja Android)'}</div>
     <section class="card"><div class="swatches">${WSTYLES.map(([k, n]) => `<button class="sw ${ws === k ? 'on' : ''}" data-act="wstyle" data-v="${k}"><i class="w-${k}"></i>${n}</button>`).join('')}</div>
       <p class="muted small">Widżety dodasz, przytrzymując palec na ekranie głównym → Widżety → Wyjazdy.</p></section>
@@ -1712,7 +1722,7 @@ function oweData(b, me) {
   return { title: 'Rozliczenie', who: settledNow() ? '✓ Rozliczone' : 'Wszyscy na zero', amount: '', sign: 'pos', extra: settledNow() ? 'Nikt nikomu nic nie jest winien' : '' };
 }
 function widgetPhoto(t) {
-  if (ls.get('wphoto', true) === false) return {};       // w ustawieniach: widżet bez zdjęcia
+  if (!wpAllowed(t.id)) return {};                      // w ustawieniach: bez zdjęcia / tylko wiodący
   const r = widgetPhotoNow(t);
   if (r.photoKey) { if (!r.photoData) ls.set('wph:' + t.id, r); return r; }
   // Zdjęcie jeszcze się nie wczytało – pobierz je w tle i do tego czasu zostaw poprzednie (bez ciemnego tła).
@@ -1727,11 +1737,11 @@ function widgetPhoto(t) {
 function histWidgetPhoto(code, p) {
   if (!isNative) return;
   let data = {};
-  if (ls.get('wphoto', true) !== false && p && p.src) {
+  if (wpAllowed(code) && p && p.src) {
     if (/^data:image/.test(p.src)) data = { photoKey: 'h:' + code + ':' + p.src.length, photoData: p.src.replace(/^data:image\/\w+;base64,/, '') };
     else if (/^https:/.test(p.src)) data = { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') };
   }
-  if (!data.photoKey && ls.get('wphoto', true) !== false) return;   // nic nie wiemy – nie kasuj
+  if (!data.photoKey && wpAllowed(code)) return;   // nic nie wiemy – nie kasuj
   const sig = data.photoKey || 'none';
   if (ls.get('wphs:' + code, '') === sig) return;
   setWidgetPhoto({ code, ...data }).then(() => ls.set('wphs:' + code, sig)).catch(() => {});   // starsze APK nie mają tej funkcji
@@ -1780,7 +1790,7 @@ function pushWidget() {
     members: (t.members || []).map((m) => ({ id: m.id, name: m.name })), me: me || '', rate: t.rate || 1,
     cats: allCategories(t),
     fbKey: store.mode === 'firebase' ? firebaseConfig.apiKey : '', fbProject: store.mode === 'firebase' ? firebaseConfig.projectId : '',
-    lead: !leadCode() || leadCode() === t.id, ...widgetPhoto(t)
+    lead: !leadCode() || leadCode() === t.id, isLead: leadCode() === t.id, ...widgetPhoto(t)
   };
   updateWidget(S.widgetData);
 }
@@ -1909,7 +1919,7 @@ const actions = {
   'set-lead': (el) => {
     const code = el.dataset.code;
     S.repCode = null;
-    ls.set('leadTrip', code); setWidgetLead(code); closePicker(); render();
+    ls.set('leadTrip', code); setWidgetLead(code); closePicker(); render(); refreshWidgetPhotos();
     const h = ls.get('history', []).find((x) => x.code === code);
     toast(`Wiodący wyjazd: ${h ? h.title : code}${isNative ? ' · widżety pokazują go teraz' : ''}`, 3500);
     if (isNative && S.watching !== code) go('#/t/' + code + '/dash');
@@ -2076,10 +2086,8 @@ const actions = {
     else copyText(text + '\n' + url, 'Skopiowano zaproszenie');
   },
   'auto-upd': (el) => { const on = el.dataset.v === '1'; ls.set('autoUpd', on); render(); toast(on ? 'Aktualizacje automatyczne' : 'Aplikacja zapyta przed aktualizacją'); if (on && S.updateReady) S.updateReady.ask = false; },
-  wphoto: (el) => { const on = el.dataset.v === '1'; ls.set('wphoto', on);
-    ls.get('history', []).forEach((h) => { try { localStorage.removeItem('wphs:' + h.code); } catch (e) {} });
-    Object.keys(PH.res).filter((k) => k.startsWith('hist:')).forEach((k) => histWidgetPhoto(k.split(':')[1], PH.res[k]));
-    render(); scheduleWidget(); toast(on ? 'Widżet pokaże zdjęcie wyjazdu' : 'Widżet bez zdjęcia – ciemne tło'); },
+  wphoto: (el) => { ls.set('wphoto', el.dataset.v); render(); refreshWidgetPhotos();
+    toast(el.dataset.v === 'lead' ? 'Zdjęcie tylko dla wiodącego wyjazdu ★' : el.dataset.v === 'all' ? 'Zdjęcia dla wszystkich wyjazdów' : 'Widżety bez zdjęć – ciemne tło'); },
   icons: (el) => { ls.set('icons', el.dataset.v); applyIcons(); render(); toast(el.dataset.v === 'emoji' ? 'Ikony realistyczne – jak w widżetach' : 'Ikony proste'); },
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
   'apply-update': () => applyUpdate(true),

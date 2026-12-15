@@ -28,6 +28,7 @@ public final class WidgetUpdater {
     static final String EXTRA_ADD = "pl.jarex.wyjazdy.ADD";
     static final String KEY_TRIPS = "trips";
     static final String KEY_CURRENT = "current";
+    static final String KEY_LEAD = "lead";
     static final String ACTION_NEXT = "pl.jarex.wyjazdy.NEXT_TRIP";
 
 
@@ -97,7 +98,18 @@ public final class WidgetUpdater {
         Iterator<String> it = readTrips(ctx).keys();
         while (it.hasNext()) codes.add(it.next());
         Collections.sort(codes);
+        // wyjazd wiodący (★) zawsze pierwszy
+        String lead = leadCode(ctx);
+        if (!lead.isEmpty() && codes.remove(lead)) codes.add(0, lead);
         return codes;
+    }
+
+    static String leadCode(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LEAD, "");
+    }
+
+    static void setLead(Context ctx, String code) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LEAD, code).apply();
     }
 
     static String currentCode(Context ctx) {
@@ -238,7 +250,9 @@ public final class WidgetUpdater {
         }
         boolean closed = d.optBoolean("closed", false);
         String mark = switchMark(ctx);
-        v.setTextViewText(R.id.trip_chip, (mark.isEmpty() ? "" : mark + "  ·  ") + (closed ? "✓ ROZLICZONY" : "BIEŻĄCY WYJAZD"));
+        boolean isLead = !leadCode(ctx).isEmpty() && leadCode(ctx).equals(currentCode(ctx));
+        String status = closed ? "✓ ROZLICZONY" : (isLead ? "WIODĄCY WYJAZD" : "WYJAZD");
+        v.setTextViewText(R.id.trip_chip, (mark.isEmpty() ? "" : mark + "  ·  ") + (isLead ? "★ " : "") + status);
         if (!mark.isEmpty()) v.setOnClickPendingIntent(R.id.trip_chip, switchIntent(ctx, 402));
         v.setTextViewText(R.id.trip_name, d.optString("title", "Wyjazd"));
         v.setTextViewText(R.id.trip_sub, d.optString("subtitle", ""));
