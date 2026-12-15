@@ -425,8 +425,7 @@ function statusPill(h) {
   return h.status === 'closed' ? `<span class="pill ok">${ok} Zakończony</span>`
     : h.settled ? `<span class="pill ok">${ok} Rozliczony</span>`
     : h.reopened ? '<span class="pill warn">Nierozliczony</span>'
-    : (h.my != null && h.my < -0.009) ? '<span class="pill warn">Do oddania</span>'
-    : (h.my != null && h.my > 0.009) ? '<span class="pill blue">Do odebrania</span>' : '<span class="pill blue">W trakcie</span>';
+    : (h.my != null && Math.abs(h.my) > 0.009) ? '<span class="pill blue">Do rozliczenia</span>' : '<span class="pill blue">W trakcie</span>';
 }
 function tripCard(h, i) {
   const meta = [homeDates(h), homePeople(h)].filter(Boolean);
@@ -1340,6 +1339,7 @@ async function openEdit(id) {
     among, shares: e.shares ? Object.fromEntries(Object.entries(e.shares).map(([k, v]) => [k, String(v).replace('.', ',')])) : {}, recipient: e.recipient || null,
     rc: e.receipt ? { state: 'existing' } : { state: 'none' }
   };
+  S.add.orig = editSig(S.add);
   renderAdd();
   if (e.receipt) loadReceipt(e.id).then((d) => { if (d && S.add && S.add.id === e.id) renderAdd(); });
 }
@@ -1534,6 +1534,48 @@ async function ocrAmount() {
   try { return await readReceipt(lastScan, prog); }
   catch (e) { console.error(e); toast('Nie udało się odczytać kwoty (brak internetu?) – wpisz ją ręcznie', 4500); return undefined; }
 }
+/** Paragon na ekranie szybkiego dodawania: zdjęcie → skan + odczyt kwoty → okno z kwotą do poprawy → wybór „za co”. */
+async function receiptQuickFlow(file) {
+  const q = S.q;
+  toast('Skanuję paragon…', 2500);
+  let r;
+  try { r = await scanReceipt(file); } catch (e) { fail(e); return; }
+  lastScan = r.scan;
+  const o = await ocrAmount();
+  if (S.q !== q) return;
+  clearTimeout(toastTimer); $('#toast')?.classList.remove('show');
+  const fx = foreign();
+  let cur = o && o.currency && (o.currency === 'PLN' || o.currency === fx) ? o.currency : q.currency;
+  let img = 'scan';
+  window.__rcPick = (v) => { img = v; const im = document.getElementById('rc-prev'); if (im) im.src = v === 'scan' ? r.scan : r.orig; document.querySelectorAll('.rc-tg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); };
+  window.__rcCur = (v) => { cur = v; document.querySelectorAll('.rc-cur button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); const s2 = document.getElementById('rc-sym'); if (s2) s2.textContent = sym(v); };
+  const found = o && o.amount > 0;
+  const ok = await ask({ tone: found ? 'ok' : 'warn', icon: found ? 'ok' : 'edit', ok: 'Dalej – za co?',
+    title: found ? 'Kwota z paragonu' : 'Nie odczytałem kwoty',
+    html: `<div class="rc-amt"><input id="rc-amount" inputmode="decimal" autocomplete="off" value="${found ? esc(amtStr(o.amount)) : ''}" placeholder="0,00"><span id="rc-sym">${esc(sym(cur))}</span></div>
+      ${fx !== 'PLN' ? `<div class="rc-cur"><button class="${cur === fx ? 'on' : ''}" data-v="${esc(fx)}" onclick="__rcCur('${esc(fx)}')">${esc(sym(fx))} ${fx === 'EUR' ? 'Euro' : esc(fx)}</button><button class="${cur === 'PLN' ? 'on' : ''}" data-v="PLN" onclick="__rcCur('PLN')">zł Złotówki</button></div>` : ''}
+      <p class="small">${found ? (o.sure ? 'Sprawdź, czy się zgadza – możesz poprawić.' : 'Nie jestem pewien – sprawdź kwotę.') : 'Wpisz kwotę z paragonu.'}</p>
+      <div class="rc-tg"><button class="on" data-v="scan" onclick="__rcPick('scan')">📄 Skan</button><button data-v="orig" onclick="__rcPick('orig')">📷 Oryginał</button></div>
+      <div class="rc-prev"><img id="rc-prev" src="${r.scan}" alt="Paragon"></div>` });
+  const typed = ($('#rc-amount')?.value || '').replace(/\s/g, '');
+  if (!ok || S.q !== q) return;
+  const v = parseFloat(typed.replace(',', '.'));
+  q.rc = img === 'scan' ? r.scan : r.orig;
+  q.currency = cur;
+  q.rcAmt = v > 0 ? { amount: v } : null;
+  if (v > 0) q.amount = amtStr(v);
+  render();
+  if (!(v > 0)) { toast('Wpisz kwotę i stuknij, za co – paragon jest dołączony', 4000); return; }
+  openQuickCats();
+}
+/** Okno z ikonkami „za co” – stuknięcie zapisuje wydatek (z paragonem). */
+function openQuickCats() {
+  const t = S.trip, q = S.q;
+  const cats = allCategories(t);
+  $('#picker-root').innerHTML = `<div class="overlay" data-act="qpick-close"></div><div class="picker" role="dialog" aria-modal="true"><div class="grip"></div>
+    <h3>Za co płacisz? <span class="muted">· ${esc(money(parseFloat(String(q.amount).replace(',', '.')) || 0, q.currency))}</span></h3>
+    <div class="catgrid">${cats.map((c) => { const k = iconKey({ category: c }); return `<button data-act="qpick-cat" data-v="${esc(c)}"><span class="ci" style="--h:${hue(k)}">${iconSvg(k, 24, '#fff')}</span>${esc(c)}</button>`; }).join('')}</div></div>`;
+}
 const amtStr = (v) => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',').replace(/,00$/, '');
 function openReceiptViewer(src) {
   if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
@@ -1647,7 +1689,19 @@ function splitLabel() {
 function saveLabel() {
   const a = S.add;
   const v = amountValue();
+  if (!addDirty()) return 'Brak zmian';
   return `${ico.check} ${a.mode === 'add' ? 'Zapisz' : 'Zapisz zmiany'}${v > 0 ? ' ' + money(v, a.currency) : ''}`;
+}
+/** Odcisk danych wydatku – „Zapisz zmiany” aktywne dopiero, gdy coś się zmieni. */
+function editSig(a) {
+  const v = parseFloat(String(a.amount || '0').replace(',', '.')) || 0;
+  return JSON.stringify([Math.round(v * 100), a.currency, a.payer, a.recipient || null, a.split, (a.among || []).slice().sort(), a.split === 'custom' ? a.shares : null,
+    a.category || null, String(a.desc || '').trim(), String(a.note || '').trim(), a.date]);
+}
+const addDirty = () => !S.add || S.add.mode !== 'edit' || editSig(S.add) !== S.add.orig;
+function refreshSave() {
+  const sv = $('#add-save'); if (!sv || !S.add) return;
+  sv.innerHTML = saveLabel(); sv.disabled = !addDirty(); sv.classList.toggle('idle', !addDirty());
 }
 function renderAdd() {
   const a = S.add;
@@ -1688,6 +1742,8 @@ function renderAdd() {
     </div>
   </div>`;
   if (typing) { const d = $('#add-desc'); if (d) { d.focus(); try { d.setSelectionRange(d.value.length, d.value.length); } catch (e) {} } }
+  const di = $('#add-desc'); if (di) di.addEventListener('input', () => { if (S.add) { S.add.desc = di.value; refreshSave(); } });
+  refreshSave();
 }
 function updateAmount() {
   const el = $('#add-amount');
@@ -1695,7 +1751,7 @@ function updateAmount() {
   el.className = 'amount ' + amountClass();
   el.innerHTML = `${amountText()}<span class="caret"></span><small>${esc(sym(S.add.currency))}</small>`;
   $('#add-conv').innerHTML = convText();
-  const sv = $('#add-save'); if (sv) sv.innerHTML = saveLabel();
+  refreshSave();
 }
 function keypress(k) {
   const a = S.add;
@@ -1716,6 +1772,7 @@ function readAddInputs() { const d = $('#add-desc'); if (d && S.add) S.add.desc 
 function saveAdd() {
   readAddInputs();
   const a = S.add, t = S.trip;
+  if (!addDirty()) { closeAdd(); return; }
   const amount = round2(amountValue());
   if (!(amount > 0)) { toast('Wpisz kwotę'); return; }
   const type = a.split === 'loan' ? 'loan' : a.split === 'transfer' ? 'transfer' : 'shared';
@@ -2302,6 +2359,8 @@ const actions = {
     setTimeout(() => { S.qPicked = null; document.querySelectorAll('.qcat.picked').forEach((b) => b.classList.remove('picked')); }, 1500);
     quickSave(el.dataset.v);
   },
+  'qpick-cat': (el) => { closePicker(); quickSave(el.dataset.v); },
+  'qpick-close': () => { closePicker(); toast('Kwota i paragon czekają – stuknij kafelek, za co', 3500); },
   'q-rc-view': () => openReceiptViewer(S.q && S.q.rc),
   'q-rc-del': () => { if (S.q) { S.q.rc = null; S.q.rcAmt = null; render(); toast('Paragon odłączony'); } },
   qmore: () => { const q = S.q; openAdd(q.currency); if (S.add) { S.add.amount = q.amount; S.add.payer = q.payer; S.add.fromQuick = true; if (q.date) S.add.date = q.date; if (q.rc) S.add.rc = { state: 'new', data: q.rc }; renderAdd(); openPicker('cat'); } },
@@ -2432,17 +2491,7 @@ const changes = {
   'q-scan': async (el) => {
     const f = el.files && el.files[0];
     el.value = '';
-    if (!f || !S.q) return;
-    const d = await pickReceipt(f);
-    if (!d) return;
-    const q = S.q; q.rc = d; q.rcAmt = null; render();
-    const r = await ocrAmount();
-    if (S.q !== q) return;
-    if (r && r.amount > 0) {
-      if (r.currency && (r.currency === 'PLN' || r.currency === foreign())) q.currency = r.currency;
-      q.amount = amtStr(r.amount); q.rcAmt = r; render();
-      toast(r.sure ? `Kwota z paragonu: ${money(r.amount, q.currency)} – stuknij, za co` : `Odczytano ${money(r.amount, q.currency)} – sprawdź kwotę i stuknij, za co`, 5000);
-    } else if (r === null) toast('Nie znalazłem kwoty na paragonie – wpisz ją i stuknij, za co', 4500);
+    if (f && S.q) receiptQuickFlow(f);
   },
   'q-rcpt-file': async (el) => {
     const f = el.files && el.files[0], id = el.dataset.id;

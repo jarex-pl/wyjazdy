@@ -1123,3 +1123,15 @@ img.ph { will-change: opacity; }
 .qrc { display: flex; align-items: center; gap: 8px; margin: 8px auto 0; max-width: 340px; padding: 6px 6px 6px 12px; border-radius: 12px; background: var(--pos-l); color: var(--soft); font-size: 13px; text-align: left; }
 .qrc b { color: var(--pos); }
 .qrc button { border: 0; background: rgba(255,255,255,.08); color: var(--ink); border-radius: 9px; min-height: 30px; padding: 0 10px; font: 650 12.5px var(--serif); }
+/* zapis w edycji – nieaktywny bez zmian */
+#add-save.idle, #add-save:disabled { opacity: .45; box-shadow: none; filter: grayscale(.4); }
+/* okno kwoty z paragonu */
+.rc-amt { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 4px 0 8px; }
+.rc-amt input { width: 70%; text-align: center; font: 800 40px var(--serif); letter-spacing: -.02em; color: var(--ink); background: var(--field); border: 1.5px solid var(--fieldline); border-radius: 16px; padding: 6px 10px; }
+.rc-amt input:focus { outline: none; border-color: var(--blue); }
+.rc-amt span { font: 700 24px var(--serif); color: var(--muted); }
+.rc-cur { display: flex; gap: 6px; background: var(--card2); border-radius: 12px; padding: 4px; margin: 0 0 6px; }
+.rc-cur button { flex: 1; border: 0; border-radius: 9px; min-height: 36px; background: none; color: var(--muted); font: 650 14px var(--serif); }
+.rc-cur button.on { background: var(--blue); color: #fff; }
+.dlg .rc-prev img { max-height: 30vh; }
+.dlg { max-height: calc(100vh - 32px - var(--st) - var(--sb)); overflow-y: auto; }
