@@ -338,7 +338,7 @@ async function hydratePhotos() {
         const h = ls.get('history', []).find((x) => x.code === code);
         const thumb = ls.get('thumb:' + code, null);
         if (thumb) p = { src: thumb, own: true };
-        else if (h) p = await tripPhoto({ country: h.country, cover: h.cover || {} }, 640);
+        else if (h) p = await tripPhoto({ country: h.country, cover: h.cover || {} }, 500);
       } else if (key === 'welcome') p = await findPhoto('Positano', { size: 1280, langs: ['en'] });
     } catch (e) {}
     PH.res[key] = p;
@@ -1812,7 +1812,7 @@ function histWidgetPhoto(code, p) {
   let data = {};
   if (wpAllowed(code) && p && p.src) {
     if (/^data:image/.test(p.src)) data = { photoKey: 'h:' + code + ':' + p.src.length, photoData: p.src.replace(/^data:image\/\w+;base64,/, '') };
-    else if (/^https:/.test(p.src)) data = { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') };
+    else if (/^https:/.test(p.src)) data = { photoKey: 'u2:' + p.src, photoUrl: p.src };   // adres jak z Wikipedii – zmiana rozmiaru bywała odrzucana
   }
   if (!data.photoKey && wpAllowed(code)) return;   // nic nie wiemy – nie kasuj
   const sig = data.photoKey || 'none';
@@ -1825,7 +1825,7 @@ function widgetPhotoNow(t) {
   if (mt) return { photoKey: 'my:' + t.id + ':' + mt.length, photoData: mt.replace(/^data:image\/\w+;base64,/, '') };
   if (c.type === 'photo') { const th = ls.get('thumb:' + t.id, null); return th ? { photoKey: 'own:' + t.id + ':' + (c.data ? c.data.length : 0), photoData: th.replace(/^data:image\/\w+;base64,/, '') } : {}; }
   const p = PH.res['trip:' + t.id + ':' + coverSig(t)];
-  return p && p.src && /^https:/.test(p.src) ? { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') } : {};
+  return p && p.src && /^https:/.test(p.src) ? { photoKey: 'u2:' + p.src, photoUrl: p.src } : {};
 }
 /** Wszystkie wydatki do przewijanego widżetu (najnowsze na górze). */
 function allForWidget(t) {
