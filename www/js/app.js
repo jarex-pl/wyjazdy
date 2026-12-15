@@ -1,7 +1,7 @@
 import { createStore, newId } from './store.js';
 import { computeBalances, settle, toPLN, round2, totalWeight, memberWeight } from './calc.js';
 import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor, setIconMode } from './data.js';
-import { isNative, Updater, nativeLevel, updateWidget, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
+import { isNative, Updater, nativeLevel, updateWidget, setWidgetPhoto, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
 import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
 import { artSvg, tripPhoto, findPhoto, creditHtml, fileToCoverData } from './cover.js';
@@ -335,6 +335,7 @@ async function hydratePhotos() {
     } catch (e) {}
     PH.res[key] = p;
     if (key.startsWith('trip:')) scheduleWidget();
+    if (key.startsWith('hist:')) histWidgetPhoto(key.split(':')[1], p);
     if (p && p.src) {
       document.querySelectorAll(`[data-photo="${CSS.escape(key)}"]`).forEach((box) => {
         if (box.querySelector('img.ph')) return;
@@ -1323,9 +1324,10 @@ async function openEdit(id) {
 // ------------------------------------------------------------ paragony
 const RC = {}; // pamięć zdjęć paragonów w tej sesji (id wydatku → zdjęcie)
 async function loadReceipt(id) {
-  if (RC[id]) return RC[id];
   const e = S.expenses.find((x) => x.id === id);
-  if (e && e.rcpt) { RC[id] = e.rcpt; return e.rcpt; }        // zdjęcie zapisane przy wydatku
+  if (e && e.rcpt) return e.rcpt;                              // zdjęcie zapisane przy wydatku (zawsze aktualne)
+  if (e && !e.receipt) return null;
+  if (RC[id]) return RC[id];
   try { const d = await store.getReceipt(S.trip.id, id); if (d) RC[id] = d; return d; } catch (err) { return null; }
 }
 function rcptBlock(a) {
@@ -1335,9 +1337,10 @@ function rcptBlock(a) {
   if (!has) return `<div class="rcpt none"><span class="rc-lab">Paragon</span>
     <label class="rc-btn">📷 Zrób zdjęcie<input type="file" accept="image/*" capture="environment" data-change="rcpt-file" hidden></label>
     <label class="rc-btn">🖼️ Z galerii<input type="file" accept="image/*" data-change="rcpt-file" hidden></label></div>`;
-  const src = r.state === 'new' ? r.data : RC[a.id];
+  const ex = S.expenses.find((x) => x.id === a.id);
+  const src = r.state === 'new' ? r.data : (ex && ex.rcpt) || RC[a.id];
   return `<div class="rcpt"><button class="rc-thumb" data-act="rcpt-view" aria-label="Powiększ paragon">${src ? `<img id="rcpt-img" src="${src}" alt="Paragon">` : '<span class="rc-load">Wczytuję…</span>'}</button>
-    <span class="grow"><b>Paragon 📎</b><span class="muted small">${r.state === 'new' ? 'zapisze się razem z wydatkiem' : 'widoczny dla wszystkich'}</span></span>
+    <span class="grow"><b>Paragon 📎</b><span class="muted small">${r.state === 'new' ? 'zapisze się razem z wydatkiem' : 'zapisany · widoczny dla wszystkich'}</span></span>
     <span class="rc-acts"><button data-act="rcpt-view">Powiększ</button><button class="del" data-act="rcpt-del">Usuń</button></span></div>`;
 }
 /** Paragon: JPEG ok. 1000 px szerokości, ~100–180 KB – czytelny, a lekki. */
@@ -1663,6 +1666,19 @@ function widgetPhoto(t) {
   }
   return ls.get('wph:' + t.id, {});
 }
+/** Zdjęcie do widżetu dla wyjazdu z listy (nie tylko otwartego) – każdy wyjazd w widżecie ma swoje zdjęcie. */
+function histWidgetPhoto(code, p) {
+  if (!isNative) return;
+  let data = {};
+  if (ls.get('wphoto', true) !== false && p && p.src) {
+    if (/^data:image/.test(p.src)) data = { photoKey: 'h:' + code + ':' + p.src.length, photoData: p.src.replace(/^data:image\/\w+;base64,/, '') };
+    else if (/^https:/.test(p.src)) data = { photoKey: p.src, photoUrl: p.src.replace(/\/\d+px-/, '/640px-') };
+  }
+  if (!data.photoKey && ls.get('wphoto', true) !== false) return;   // nic nie wiemy – nie kasuj
+  const sig = data.photoKey || 'none';
+  if (ls.get('wphs:' + code, '') === sig) return;
+  setWidgetPhoto({ code, ...data }).then(() => ls.set('wphs:' + code, sig)).catch(() => {});   // starsze APK nie mają tej funkcji
+}
 function widgetPhotoNow(t) {
   const c = t.cover || {};
   const mt = ls.get('myThumb:' + t.id, null);
@@ -1922,8 +1938,13 @@ const actions = {
   },
   'rcpt-del': async () => {
     const a = S.add; if (!a) return;
-    if (!await ask({ tone: 'warn', title: 'Usunąć zdjęcie paragonu?', text: a.rc.state === 'existing' ? 'Zniknie u wszystkich po zapisaniu wydatku.' : 'Zdjęcie nie zostanie zapisane.', ok: 'Usuń' })) return;
-    a.rc = a.rc.state === 'existing' ? { state: 'removed' } : { state: 'none' };
+    if (!await ask({ tone: 'warn', title: 'Usunąć zdjęcie paragonu?', text: a.mode === 'edit' ? 'Zniknie od razu u wszystkich.' : 'Zdjęcie nie zostanie zapisane.', ok: 'Usuń' })) return;
+    if (a.mode === 'edit') {
+      delete RC[a.id];
+      store.updateExpense(S.trip.id, a.id, { rcpt: null, receipt: false }).then(() => toast('Paragon usunięty')).catch(fail);
+      store.deleteReceipt(S.trip.id, a.id).catch(() => {});
+    }
+    a.rc = { state: 'none' };
     renderAdd();
   },
   'copy-pay': (el) => copyText(el.dataset.v, 'Skopiowano ' + el.dataset.what),
@@ -1998,7 +2019,10 @@ const actions = {
     else copyText(text + '\n' + url, 'Skopiowano zaproszenie');
   },
   'auto-upd': (el) => { const on = el.dataset.v === '1'; ls.set('autoUpd', on); render(); toast(on ? 'Aktualizacje automatyczne' : 'Aplikacja zapyta przed aktualizacją'); if (on && S.updateReady) S.updateReady.ask = false; },
-  wphoto: (el) => { const on = el.dataset.v === '1'; ls.set('wphoto', on); render(); scheduleWidget(); toast(on ? 'Widżet pokaże zdjęcie wyjazdu' : 'Widżet bez zdjęcia – ciemne tło'); },
+  wphoto: (el) => { const on = el.dataset.v === '1'; ls.set('wphoto', on);
+    ls.get('history', []).forEach((h) => { try { localStorage.removeItem('wphs:' + h.code); } catch (e) {} });
+    Object.keys(PH.res).filter((k) => k.startsWith('hist:')).forEach((k) => histWidgetPhoto(k.split(':')[1], PH.res[k]));
+    render(); scheduleWidget(); toast(on ? 'Widżet pokaże zdjęcie wyjazdu' : 'Widżet bez zdjęcia – ciemne tło'); },
   icons: (el) => { ls.set('icons', el.dataset.v); applyIcons(); render(); toast(el.dataset.v === 'emoji' ? 'Ikony realistyczne – jak w widżetach' : 'Ikony proste'); },
   anim: (el) => { const on = el.dataset.v === '1'; ls.set('anim', on); document.documentElement.classList.toggle('noanim', !on); if (on) sessionStorage.removeItem('introShown'); render(); toast(on ? 'Animacje włączone' : 'Animacje wyłączone'); },
   'apply-update': () => applyUpdate(true),
@@ -2252,7 +2276,13 @@ const changes = {
     if (!f || !S.add) return;
     el.value = '';
     const d = await pickReceipt(f);
-    if (d && S.add) { S.add.rc = { state: 'new', data: d }; renderAdd(); }
+    if (!d || !S.add) return;
+    if (S.add.mode === 'edit') {             // istniejący wydatek – zapis od razu, bez „Zapisz zmiany”
+      const id = S.add.id;
+      store.updateExpense(S.trip.id, id, { rcpt: d, receipt: true }).then(() => toast('Paragon zapisany 📎')).catch(fail);
+      S.add.rc = { state: 'existing' }; RC[id] = d;
+    } else S.add.rc = { state: 'new', data: d };
+    renderAdd();
   },
   'q-date': (el) => {
     const v = el.value || todayISO();

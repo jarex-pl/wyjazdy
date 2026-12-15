@@ -17,6 +17,12 @@ export function updateWidget(data) {
   Widget.update(data).catch(() => {});
 }
 
+/** Zdjęcie widżetu dla dowolnego wyjazdu (od APK z poziomem 9). */
+export function setWidgetPhoto(data) {
+  if (!Widget) return Promise.reject(new Error('brak'));
+  return Widget.photo(data);
+}
+
 export function setWidgetLead(code) {
   if (!Widget) return;
   Widget.setCurrent({ code }).catch(() => {});

@@ -66,6 +66,31 @@ public class WidgetBridge extends Plugin {
         }
     }
 
+    /** Samo zdjęcie dla wyjazdu (także takiego, którego teraz nie otwierasz) – żeby każdy wyjazd w widżecie miał zdjęcie. */
+    @PluginMethod
+    public void photo(PluginCall call) {
+        Context ctx = getContext();
+        String code = call.getString("code", "");
+        String photoKey = call.getString("photoKey", "");
+        String photoUrl = call.getString("photoUrl", "");
+        String photoData = call.getString("photoData", "");
+        call.resolve();
+        if (code == null || code.isEmpty()) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(WidgetUpdater.PREFS, Context.MODE_PRIVATE);
+        String oldKey = prefs.getString(PHOTO_KEY + code, "");
+        if (photoKey == null || photoKey.isEmpty()) {
+            if (!oldKey.isEmpty()) {
+                WidgetUpdater.photoFile(ctx, code).delete();
+                prefs.edit().remove(PHOTO_KEY + code).apply();
+                WidgetUpdater.updateAll(ctx);
+            }
+        } else if (!photoKey.equals(oldKey)) {
+            final Context app = ctx.getApplicationContext();
+            final String pu = photoUrl == null ? "" : photoUrl, pd = photoData == null ? "" : photoData;
+            new Thread(() -> loadPhoto(app, code, photoKey, pu, pd)).start();
+        }
+    }
+
     /** Wyjazd wiodący: ten pokazują widżety. */
     @PluginMethod
     public void setCurrent(PluginCall call) {
@@ -164,7 +189,7 @@ public class WidgetBridge extends Plugin {
 
     /** Poziom kodu natywnego tej instalacji APK. Podbij, gdy zmienia się coś w android/ –
      *  wtedy aktualizacja „bez reinstalacji” poprosi o nowy APK. */
-    static final int NATIVE_LEVEL = 8;
+    static final int NATIVE_LEVEL = 9;
     /** Najstarszy poziom natywny, na którym działa obecny kod ekranów (web.zip).
      *  Starsze APK z tym poziomem dostaną nową wersję ekranów same, bez reinstalacji. */
     static final int WEB_MIN_NATIVE = 4;
