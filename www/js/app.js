@@ -232,7 +232,7 @@ function saveSnap(code) {
   try {
     const c = S.trip.cover || {};
     const trip = { ...S.trip, cover: c.type === 'photo' ? { type: 'photo' } : c };
-    localStorage.setItem('snap:' + code, JSON.stringify({ at: Date.now(), trip, exps: S.expenses }));
+    localStorage.setItem('snap:' + code, JSON.stringify({ at: Date.now(), trip, exps: S.expenses.map(({ rcpt, ...e }) => e) }));
   } catch (e) {}
 }
 let staleTimer = null;
@@ -1313,7 +1313,9 @@ async function openEdit(id) {
 const RC = {}; // pamięć zdjęć paragonów w tej sesji (id wydatku → zdjęcie)
 async function loadReceipt(id) {
   if (RC[id]) return RC[id];
-  try { const d = await store.getReceipt(S.trip.id, id); if (d) RC[id] = d; return d; } catch (e) { console.error(e); return null; }
+  const e = S.expenses.find((x) => x.id === id);
+  if (e && e.rcpt) { RC[id] = e.rcpt; return e.rcpt; }        // zdjęcie zapisane przy wydatku
+  try { const d = await store.getReceipt(S.trip.id, id); if (d) RC[id] = d; return d; } catch (err) { return null; }
 }
 function rcptBlock(a) {
   if (a.split === 'transfer') return '';
@@ -1326,6 +1328,24 @@ function rcptBlock(a) {
   return `<div class="rcpt"><button class="rc-thumb" data-act="rcpt-view" aria-label="Powiększ paragon">${src ? `<img id="rcpt-img" src="${src}" alt="Paragon">` : '<span class="rc-load">Wczytuję…</span>'}</button>
     <span class="grow"><b>Paragon 📎</b><span class="muted small">${r.state === 'new' ? 'zapisze się razem z wydatkiem' : 'widoczny dla wszystkich'}</span></span>
     <span class="rc-acts"><button data-act="rcpt-view">Powiększ</button><button class="del" data-act="rcpt-del">Usuń</button></span></div>`;
+}
+/** Paragon: JPEG ok. 1000 px szerokości, ~100–180 KB – czytelny, a lekki. */
+function shrinkReceipt(file, maxW, maxH) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const sc = Math.min(1, maxW / img.width, maxH / img.height);
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      let q = 0.62, d = cv.toDataURL('image/jpeg', q);
+      while (d.length > 240000 && q > 0.38) { q -= 0.08; d = cv.toDataURL('image/jpeg', q); }
+      resolve(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Nie udało się wczytać zdjęcia')); };
+    img.src = url;
+  });
 }
 function openReceiptViewer(src) {
   if (!src) { toast('Paragon jeszcze się wczytuje…'); return; }
@@ -1457,8 +1477,9 @@ function saveAdd() {
     note: (a.note || '').trim(), date: a.date || todayISO()
   };
   const rc = a.rc || { state: 'none' };
-  if (rc.state === 'new') data.receipt = true;
-  else if (rc.state === 'removed') data.receipt = false;
+  // Paragon zapisujemy razem z wydatkiem (mocno zmniejszony) – działa bez zmian w ustawieniach Firebase.
+  if (rc.state === 'new') { data.receipt = true; data.rcpt = rc.data; }
+  else if (rc.state === 'removed') { data.receipt = false; data.rcpt = null; }
   ls.set('lastCur:' + t.id, a.currency);
   S.lastAddId = newId();
   const p = a.mode === 'add'
@@ -1466,14 +1487,8 @@ function saveAdd() {
     : store.updateExpense(t.id, a.id, { ...data, updatedAt: Date.now() });
   p.catch(fail);
   const expId = a.mode === 'add' ? S.lastAddId : a.id;
-  if (rc.state === 'new') {
-    RC[expId] = rc.data;
-    store.setReceipt(t.id, expId, rc.data).catch((e) => {
-      console.error(e);
-      store.updateExpense(t.id, expId, { receipt: false }).catch(() => {});
-      toast(String(e && (e.code || e.message)).includes('permission') ? 'Paragon nie zapisał się – trzeba raz zaktualizować reguły w Firebase' : 'Nie udało się zapisać paragonu', 5000);
-    });
-  } else if (rc.state === 'removed') { delete RC[expId]; store.deleteReceipt(t.id, expId).catch(() => {}); }
+  if (rc.state === 'new') RC[expId] = rc.data;
+  else if (rc.state === 'removed') delete RC[expId];
   const mode = a.mode;
   closeAdd();
   if (navigator.vibrate) navigator.vibrate(20);
@@ -1980,7 +1995,6 @@ const actions = {
   'add-delete': async () => {
     if (!await ask({ tone: 'danger', title: 'Usunąć ten wydatek?', text: settledNow() ? 'Zniknie u wszystkich. ' + NIEROZ : 'Zniknie u wszystkich uczestników.', ok: 'Usuń' })) return;
     store.deleteExpense(S.trip.id, S.add.id).catch(fail);
-    store.deleteReceipt(S.trip.id, S.add.id).catch(() => {});
     closeAdd(); toast('Usunięto');
   },
   key: (el) => keypress(el.dataset.k),
@@ -2114,8 +2128,8 @@ const changes = {
     if (!f || !S.add) return;
     try {
       toast('Przygotowuję zdjęcie…', 1200);
-      let d = await fileToCoverData(f, 1100, 1600);
-      if (d.length > 700000) d = await fileToCoverData(f, 900, 1300);
+      let d = await shrinkReceipt(f, 1000, 1500);
+      if (d.length > 240000) d = await shrinkReceipt(f, 820, 1250);
       if (S.add) { S.add.rc = { state: 'new', data: d }; renderAdd(); }
     } catch (e) { fail(e); }
   },
