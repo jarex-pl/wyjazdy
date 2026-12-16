@@ -708,7 +708,8 @@ function viewQuick() {
     ${foreign() !== 'PLN' ? `<div class="seg">
       <button class="${q.currency === foreign() ? 'on' : ''}" data-act="qcur" data-v="${esc(foreign())}">${esc(sym(foreign()))}&nbsp; ${esc(foreign() === 'EUR' ? 'Euro' : foreign())}</button>
       <button class="${q.currency === 'PLN' ? 'on' : ''}" data-act="qcur" data-v="PLN">zł&nbsp; Złotówki</button></div>` : ''}
-    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="c" id="q-conv">${qConv(q)}</div><div class="crow">${qDateChip(q)}<label class="datechip qd rcscan">🧾 Paragon<input type="file" accept="image/*" capture="environment" data-change="q-scan" hidden></label></div>
+    <div class="qamt"><div class="v ${qClass(q)}" id="q-amount">${qText(q)}<small>${esc(sym(q.currency))}</small></div><div class="crow"><span class="c" id="q-conv">${qConv(q)}</span>${qDateChip(q)}</div>
+      <label class="qscan">🧾 Skanuj paragon<span class="qs-more"> – kwota wpisze się sama</span><input type="file" accept="image/*" capture="environment" data-change="q-scan" hidden></label>
       ${q.rc ? `<div class="qrc"><span class="grow">📎 Paragon dołączony${q.rcAmt ? ` · odczytano <b>${esc(money(q.rcAmt.amount, q.currency))}</b>` : ''}</span><button data-act="q-rc-view">Podgląd</button><button data-act="q-rc-del" aria-label="Usuń paragon">✕</button></div>` : ''}</div>
     <div class="qwho" role="group" aria-label="Kto płaci">${t.members.map((m) => `<button class="${q.payer === m.id ? 'on' : ''}" data-act="qpayer" data-id="${m.id}">${avatar(m.id)}<span>${esc(m.name)}</span></button>`).join('')}</div>
     <div class="keypad q">${['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0'].map((x) => `<button data-act="qkey" data-k="${x}">${x}</button>`).join('')}<button data-act="qkey" data-k="del" aria-label="Usuń cyfrę">${ico.bksp}</button></div>
