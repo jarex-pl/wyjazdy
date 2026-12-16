@@ -1168,3 +1168,12 @@ img.ph { will-change: opacity; }
 /* miejsce na przycisk paragonu: trochę niższa klawiatura na niższych ekranach */
 @media (max-height: 860px) { .keypad.q button { height: 42px; } .qamt .v { font-size: 46px; } .qscan { min-height: 38px; margin-top: 6px; } }
 @media (max-height: 760px) { .keypad.q button { height: 38px; font-size: 21px; } .qamt .v { font-size: 40px; } .qcat { min-height: 54px; } }
+
+/* zaznaczona para: zielona obwódka z delikatną poświatą (wariant H) */
+.qwho button.on, .payers .payer.on {
+  background: var(--card); border: 2px solid #4ADE80;
+  box-shadow: 0 0 0 4px rgba(74,222,128,.14), 0 0 14px rgba(74,222,128,.25);
+}
+.qwho button.on .av, .payers .payer.on .av { box-shadow: 0 0 0 2px #4ADE80; }
+[data-theme="light"] .qwho button.on, [data-theme="light"] .payers .payer.on { border-color: #16A34A; box-shadow: 0 0 0 4px rgba(22,163,74,.14), 0 0 12px rgba(22,163,74,.22); }
+[data-theme="light"] .qwho button.on .av, [data-theme="light"] .payers .payer.on .av { box-shadow: 0 0 0 2px #16A34A; }
