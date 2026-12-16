@@ -1143,3 +1143,13 @@ img.ph { will-change: opacity; }
 .tc-pill .pill.warn, .feat-status .pill.warn { color: #FFE066; border-color: rgba(255,224,102,.7); }
 .tc-pill .pill.neg, .feat-status .pill.neg { color: #FF8A8A; border-color: rgba(255,138,138,.7); }
 .tc-pill .pill, .feat-status .pill { background: rgba(8,10,14,.82); }
+
+/* wąskie telefony: przyciski i napisy w jednej linii */
+#utoast .ut-btns > * { min-width: 0; padding: 0 6px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; gap: 4px; display: flex; align-items: center; justify-content: center; }
+.qamt .c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qamt .crow { margin-top: 6px; gap: 8px; min-height: 0; }
+.datechip.qd { white-space: nowrap; }
+.split-row .v, .splitrow .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 370px) { #utoast .ut-btns > * { font-size: 12.5px; padding: 0 4px; } .datechip.qd { padding: 0 9px; font-size: 12.5px; } }
+.splitline b { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.splitline .k, .splitline .more { flex: none; }
