@@ -121,6 +121,7 @@ class FirebaseStore {
     return snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
   }
   setJoinedLabel(code, uid, label) { return this.fb.updateDoc(this.fb.doc(this.db, 'trips', code, 'joined', uid), { label }); }
+  removeJoined(code, uid) { return this.fb.deleteDoc(this.fb.doc(this.db, 'trips', code, 'joined', uid)); }
   async setRole(code, uid, role, trip) {
     const { fb } = this;
     const admins = new Set(trip.admins || []), blocked = new Set(trip.blocked || []), wasOrg = admins.has(uid);
@@ -249,6 +250,7 @@ class LocalStore {
   async touchJoined(code, data) { const j = this._get('joined:' + code, {}); j[this.uid] = { ...(j[this.uid] || {}), ...data, seen: Date.now() }; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async listJoined(code) { return Object.entries(this._get('joined:' + code, {})).map(([uid, v]) => ({ ...v, uid })); }
   async setJoinedLabel(code, uid, label) { const j = this._get('joined:' + code, {}); if (j[uid]) j[uid].label = label; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
+  async removeJoined(code, uid) { const j = this._get('joined:' + code, {}); delete j[uid]; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async setRole(code, uid, role) {
     const t = this._get('trip:' + code, null), admins = new Set(t.admins || []), blocked = new Set(t.blocked || []), wasOrg = admins.has(uid);
     if (role === 'org') { admins.add(uid); blocked.delete(uid); } else { admins.delete(uid); if (role === 'blocked') blocked.add(uid); else blocked.delete(uid); }

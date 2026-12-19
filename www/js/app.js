@@ -1187,7 +1187,7 @@ function viewAccess() {
     seen.add(S.uid);
     const list = [...self, ...joined, ...admins.filter((u) => !seen.has(u)).map((u) => ({ uid: u, old: true }))];
     list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || (admins.includes(b.uid) - admins.includes(a.uid)) || ((b.seen || 0) - (a.seen || 0)));
-    rows = list.map((j) => {
+    const rowHtml = (j) => {
       const org = admins.includes(j.uid), me = j.uid === S.uid, m = j.member && member(j.member);
       const who = j.person || (m ? m.name : j.name) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
       const grp = j.person && m && m.name !== j.person ? m.name : '';
@@ -1196,8 +1196,11 @@ function viewAccess() {
       return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
         <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub)}</span></span>
         ${me ? `<i class="acc-tag org">${ROLE_TXT[role].toUpperCase()}</i>` : ''}</div>
-        ${me ? '' : roleSeg(t.id, j.uid, role)}</div>`;
-    }).join('');
+        ${me ? '' : `${roleSeg(t.id, j.uid, role)}<button class="acc-del" data-act="acc-remove" data-uid="${esc(j.uid)}">Usuń z listy</button>`}</div>`;
+    };
+    const inactive = (j) => j.uid !== S.uid && (j.old || !j.seen || Date.now() - j.seen > 30 * 86400000);
+    const act = list.filter((j) => !inactive(j)), ina = list.filter(inactive);
+    rows = act.map(rowHtml).join('') + (ina.length ? `<details class="acc-inactive"><summary>Nieaktywne (${ina.length}) – nieużywane ponad 30 dni lub nieznane</summary>${ina.map(rowHtml).join('')}</details>` : '');
   }
   return `
   <main class="page tab-pad">
@@ -1282,12 +1285,14 @@ function roleSeg(code, uid, role) {
 }
 const ROLE_LEGEND = `<div class="role-legend"><span><b>Uczestnik</b> widzi wyjazd i dodaje wydatki.</span><span><b>Organizator</b> – dodatkowo ustawienia, osoby, rozliczenie i usuwanie.</span><span><b>Bez dostępu</b> – nie widzi wyjazdu i nie dodaje wydatków.</span></div>`;
 let touchBusy = false;
+const touchedNow = new Set();
 function touchJoined() {
   const t = S.trip;
   if (!t || !S.uid || !store.touchJoined) return;
   const me = ls.get('me:' + t.id, null), m = me && member(me), person = myPerson(t.id);
   const sig = (me || '') + '|' + person + '|' + new Date().toISOString().slice(0, 10) + '|' + (ls.get('devName2', '') || '');
-  if (ls.get('jn:' + t.id, '') === sig || touchBusy) return;
+  if ((ls.get('jn:' + t.id, '') === sig && touchedNow.has(t.id)) || touchBusy) return;
+  touchedNow.add(t.id); ls.set('jn:' + t.id, '');
   touchBusy = true;
   deviceLabel().then((device) => {
     const sig2 = (me || '') + '|' + person + '|' + new Date().toISOString().slice(0, 10) + '|' + device;
@@ -2371,13 +2376,18 @@ function viewAdmin() {
     loadAllPeople();
     const ppl = S.allPeople;
     body = `<p class="muted small adm-intro">Każdy telefon lub przeglądarka, które otworzyły jakiś wyjazd. Przy każdym wyjeździe ustawiasz uprawnienia.</p>${ROLE_LEGEND}
-    ${!ppl ? '<section class="card"><p class="muted">Wczytywanie…</p></section>' : ppl.length ? ppl.map((p) => {
+    ${!ppl ? '<section class="card"><p class="muted">Wczytywanie…</p></section>' : ppl.length ? (() => { const card = (p) => {
       const who = p.person || p.mname || p.name || (p.device ? 'Nie wybrano osoby' : 'Organizator (nieznane urządzenie)');
       const grp = p.person && p.mname && p.mname !== p.person ? p.mname : '';
       const sub = [p.label ? '„' + p.label + '”' : '', p.device, p.app, agoTxt(p.seen)].filter(Boolean).join(' · ');
       return `<section class="card ppl-card"><div class="acc-head"><span class="acc-ph">${ico.user}</span><span class="grow"><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${p.uid === S.uid ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub || 'urządzenie sprzed aktualizacji')}</span></span></div>
-        ${p.trips.map((code) => { const t = S.allTrips.find((x) => x.id === code); if (!t) return ''; return `<div class="ppl-trip"><span>${esc(t.title || code)}</span>${p.uid === S.uid ? `<i class="acc-tag org">${ROLE_TXT[roleOf(t, p.uid)].toUpperCase()}</i>` : roleSeg(code, p.uid, roleOf(t, p.uid))}</div>`; }).join('')}</section>`;
-    }).join('') : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>'}`;
+        ${p.trips.map((code) => { const t = S.allTrips.find((x) => x.id === code); if (!t) return ''; return `<div class="ppl-trip"><span>${esc(t.title || code)}</span>${p.uid === S.uid ? `<i class="acc-tag org">${ROLE_TXT[roleOf(t, p.uid)].toUpperCase()}</i>` : roleSeg(code, p.uid, roleOf(t, p.uid))}</div>`; }).join('')}
+        ${p.uid === S.uid ? '' : `<button class="acc-del" data-act="adm-remove" data-uid="${esc(p.uid)}">Usuń z list we wszystkich wyjazdach</button>`}</section>`;
+    };
+      const ina = (p) => p.uid !== S.uid && (!p.seen || Date.now() - p.seen > 30 * 86400000);
+      const a = ppl.filter((p) => !ina(p)), b = ppl.filter(ina);
+      return a.map(card).join('') + (b.length ? `<details class="acc-inactive"><summary>Nieaktywne (${b.length}) – nieużywane ponad 30 dni lub nieznane</summary>${b.map(card).join('')}</details>` : ''); })()
+    : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>'}`;
   } else {
     body = `<p class="muted small adm-intro">Konto administratora aplikacji na tym urządzeniu.</p>
     <div class="list">
@@ -2711,6 +2721,34 @@ const actions = {
   'adm-pass': () => masterSetPass(false),
   'master-login': () => masterLogin(),
   'adm-tab': (el) => { S.admTab = el.dataset.v; if (S.admTab === 'people') loadAllPeople(true); render(); },
+  'acc-remove': async (el) => {
+    const uid = el.dataset.uid, t = S.trip;
+    if (!t || uid === S.uid) return;
+    const org = (t.admins || []).includes(uid);
+    if (org && (t.admins || []).length <= 1 && !isMasterOn()) { toast('Wyjazd musi mieć co najmniej jednego organizatora'); return; }
+    if (!await ask({ tone: 'warn', icon: 'warn', title: 'Usunąć z listy?', ok: 'Usuń z listy',
+      html: `<p>Pozycja zniknie z wykazu tego wyjazdu.${org ? ' <b>Straci też uprawnienia organizatora</b>, a kod organizatora zmieni się na nowy.' : ''}</p><p class="small">Nic nie jest kasowane: wyjazd i wydatki tej osoby zostają. Gdy znowu otworzy wyjazd, pojawi się na liście ponownie jako uczestnik.${(t.blocked || []).includes(uid) ? ' Blokada „Bez dostępu” zostaje.' : ''}</p>` })) return;
+    try {
+      if (org) { const res = await store.setRole(t.id, uid, 'member', t); t.admins = res.admins; t.blocked = res.blocked; if (res.key) { S.adminKey = res.key; ls.set('orgKey:' + t.id, res.key); } }
+      await store.removeJoined(t.id, uid);
+      if (S.joined && S.joined.list) S.joined.list = S.joined.list.filter((x) => x.uid !== uid);
+      toast('Usunięto z listy'); render();
+    } catch (e) { fail(e); }
+  },
+  'adm-remove': async (el) => {
+    const uid = el.dataset.uid, p = (S.allPeople || []).find((x) => x.uid === uid);
+    if (!p || uid === S.uid) return;
+    if (!await ask({ tone: 'warn', icon: 'warn', title: 'Usunąć ze wszystkich list?', ok: 'Usuń',
+      html: `<p>Pozycja zniknie z wykazów wszystkich wyjazdów (${p.trips.length}), a jeśli była organizatorem – straci te uprawnienia.</p><p class="small">Wyjazdy i wydatki zostają. Gdy ta osoba znowu otworzy wyjazd, pojawi się ponownie jako uczestnik.</p>` })) return;
+    try {
+      for (const code of p.trips) {
+        const t = (S.allTrips || []).find((x) => x.id === code); if (!t) continue;
+        if ((t.admins || []).includes(uid)) { const res = await store.setRole(code, uid, 'member', t); t.admins = res.admins; t.blocked = res.blocked; }
+        await store.removeJoined(code, uid).catch(() => {});
+      }
+      S.allPeople = S.allPeople.filter((x) => x.uid !== uid); toast('Usunięto'); render();
+    } catch (e) { fail(e); }
+  },
   'set-role': async (el) => {
     const { code, uid, r } = el.dataset;
     const trip = S.trip && S.trip.id === code ? S.trip : (S.allTrips || []).find((x) => x.id === code);
