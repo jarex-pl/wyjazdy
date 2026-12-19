@@ -874,12 +874,19 @@ function perPerson(e) {
   const W = ms.filter((m) => ids.includes(m.id)).reduce((a, m) => a + memberWeight(m), 0);
   return W > 1 ? e.amount / W : null;
 }
+const PAYER_COLORS = ['#3B82F6', '#EC4899', '#F59E0B', '#22C55E', '#8B5CF6', '#14B8A6'];
+const payerColor = (id) => { const i = (S.trip.members || []).findIndex((m) => m.id === id); return i < 0 ? 'transparent' : PAYER_COLORS[i % PAYER_COLORS.length]; };
+function payerLegend() {
+  const ms = S.trip.members || [];
+  if (ms.length < 2) return '';
+  return `<div class="payer-legend">${ms.map((m) => `<span><i style="background:${payerColor(m.id)}"></i>${esc(m.name)}</span>`).join('')}<em>– kto zapłacił</em></div>`;
+}
 function expenseRow(e) {
   const k = iconKey(e);
   const badge = e.type === 'loan' ? '<span class="badge loan">POŻYCZKA</span>' : '';
   const title = e.type === 'transfer' ? `${esc(mName(e.payer))} <span class="arr">→</span>` : esc(e.desc || e.category || 'Wydatek');
   return `
-  <button class="exp" data-act="edit" data-id="${esc(e.id)}">
+  <button class="exp" data-act="edit" data-id="${esc(e.id)}" style="--pc:${payerColor(e.payer)}">
     <span class="ei" style="--h:${hue(k)}">${iconSvg(k, 21, 'currentColor')}</span>
     <span class="grow"><span class="t">${title} ${badge}${e.receipt ? '<span class="clip" title="Paragon">📎</span>' : ''}</span><span class="s">${expenseSub(e)}${e.note ? ' · ' + esc(e.note) : ''}</span></span>
     <span class="a"><b>${money(e.amount, e.currency)}</b>${e.currency !== 'PLN' ? `<span>${money(toPLN(e, S.trip.rate), 'PLN')}</span>` : ''}${perPerson(e) != null ? `<span class="pp">${money(perPerson(e), e.currency)}<i>/os.</i></span>` : ''}${e.type === 'transfer' ? `<em class="badge settle">${memberWeight(member(e.payer)) > 1 ? 'ODDALI' : 'ODDAŁ'}</em>` : ''}</span>
@@ -895,7 +902,7 @@ function viewExpenses() {
     ${pageHead('Lista wydatków')}
     <div class="sum3"><div><span>Razem</span><b>${fmt0(computeBalances(S.trip, S.expenses).total)} zł</b></div>${shareCells(S.trip, computeBalances(S.trip, S.expenses).total)}</div>
     ${me ? `<div class="seg"><button class="${S.filter === 'all' ? 'on' : ''}" data-act="filter" data-v="all">Wszystkie</button><button class="${S.filter === 'mine' ? 'on' : ''}" data-act="filter" data-v="mine">Dotyczące mnie</button></div>` : ''}
-    ${list.length ? groupByDay(list) + '<p class="hint">Stuknij wydatek, aby go poprawić lub usunąć</p>' : `<div class="empty">Brak wydatków.<br><a href="#/t/${esc(S.trip.id)}">Dodaj pierwszy ›</a></div>`}
+    ${list.length ? payerLegend() + groupByDay(list) + '<p class="hint">Stuknij wydatek, aby go poprawić lub usunąć</p>' : `<div class="empty">Brak wydatków.<br><a href="#/t/${esc(S.trip.id)}">Dodaj pierwszy ›</a></div>`}
   </main>${tripTabs('expenses')}`;
 }
 function dayLabel(iso) {
@@ -2960,9 +2967,11 @@ const actions = {
     clearTimeout(utTimer); $('#utoast')?.classList.remove('show');
     const e = S.expenses.find((x) => x.id === id);
     const cat = e ? e.category : '';
-    const txt = await ask({ tone: 'info', icon: 'edit', title: `Opis: ${cat || 'wydatek'}`, text: 'Co to było? Opis pojawi się w liście zamiast samej kategorii.', input: { value: e && e.desc !== e.category ? e.desc : '', placeholder: 'np. Bolt z hotelu na basen' }, ok: 'Zapisz' });
+    const cur = e && e.desc && e.desc !== cat ? (cat && e.desc.startsWith(cat + ' - ') ? e.desc.slice(cat.length + 3) : e.desc) : '';
+    const txt = await ask({ tone: 'info', icon: 'edit', title: `Opis: ${cat || 'wydatek'}`, text: cat ? `Dopisek pojawi się po nazwie, np. „${cat} - w Forli”.` : 'Co to było?', input: { value: cur, placeholder: 'np. w Forli' }, ok: 'Zapisz' });
     if (txt == null) return;
-    store.updateExpense(S.trip.id, id, { desc: txt.trim() || cat }).then(() => toast('Opis zapisany')).catch(fail);
+    const note = String(txt).trim().replace(/^[-–]\s*/, '');
+    store.updateExpense(S.trip.id, id, { desc: note ? (cat ? cat + ' - ' + note : note) : cat }).then(() => toast('Opis zapisany')).catch(fail);
   },
   undo: (el) => { store.deleteExpense(S.trip.id, el.dataset.id).catch(fail); $('#utoast')?.classList.remove('show'); toast('Cofnięto'); },
   member: (el) => { S.msheet = el.dataset.id; renderMemberSheet(); },
