@@ -1,6 +1,6 @@
 // Service worker: aplikacja otwiera się też bez internetu.
 // Po każdej zmianie plików aplikacji podbij numer wersji poniżej.
-const VERSION = 'wyjazdy-v61';
+const VERSION = 'wyjazdy-v62';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/store.js', 'js/calc.js', 'js/data.js', 'js/config.js', 'js/native.js', 'js/version.js', 'js/cover.js', 'js/scene.js', 'js/ocr.js',

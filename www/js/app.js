@@ -495,7 +495,7 @@ function viewHome() {
     <a class="btn outline" href="#/new">${ico.plus} Nowy wyjazd</a>
     <section class="card">
       <label class="field-label" for="join-code" style="margin:0">Dołącz do wyjazdu znajomego</label>
-      <div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
+      <div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX lub wklej link" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
         <button class="btn primary" style="flex:none" data-act="join">Dołącz</button></div>
     </section>
   </main>${navbar('home')}`;
@@ -526,9 +526,10 @@ function viewWelcome() {
       <p>Wspólne wyjazdy,<br>proste rozliczenia</p>
       <div style="flex:1"></div>
       ${store.mode === 'demo' ? `<div class="banner warn">Tryb demo – dane tylko na tym urządzeniu.</div>` : ''}
-      ${S.joinOpen ? `<div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX" autocomplete="off" autocapitalize="characters" enterkeyhint="go"><button class="btn primary" style="flex:none" data-act="join">OK</button></div>` : ''}
+      ${S.joinOpen ? `<div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX lub wklej link" autocomplete="off" autocapitalize="characters" enterkeyhint="go"><button class="btn primary" style="flex:none" data-act="join">OK</button></div>` : ''}
       <a class="btn primary big" href="#/new">Rozpocznij nowy wyjazd</a>
       <button class="btn outline big" data-act="join-open">Mam kod wyjazdu</button>
+      <button class="btn ghost small-link" data-act="access-help">Przeinstalowałeś aplikację? Odzyskaj wyjazd</button>
     </div>
   </main>`;
 }
@@ -1119,6 +1120,7 @@ function viewSettings() {
     <div class="list">
       <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
       ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">${S.update ? `Dostępna wersja ${esc(S.update)} – pobierz APK` : S.apkHint ? `Aktualna ✓ · opcjonalnie nowsze widżety (APK ${esc(S.apkHint.tag)})` : S.updateReady ? (S.updateReady.ask ? `Wersja ${esc(S.updateReady.v)} gotowa – stuknij, aby zainstalować` : `Wersja ${esc(S.updateReady.v)} pobrana – włączy się sama`) : 'Nowe wersje instalują się same, bez ponownej instalacji'}</span></span>${ico.chev}</button>` : ''}
+      <button class="setrow" data-act="access-help"><span class="si">${ico.info}</span><span class="grow">Pomoc: brak dostępu lub organizatora<span class="sub">Poproś uczestnika albo skontaktuj się awaryjnie</span></span>${ico.chev}</button>
       ${isNative ? `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Pobierz najnowszą wersję</span>${ico.chev}</a>` : `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Aplikacja na Androida (APK)</span>${ico.chev}</a>`}
     </div>
   </main>${navbar('settings')}`;
@@ -1250,10 +1252,11 @@ function viewEdit() {
       </div>
     </section>
     <button class="btn danger" data-act="delete-trip">Usuń cały wyjazd</button>` : `
-    <section class="card">
-      <label for="admin-key"><b>Jesteś organizatorem?</b></label>
-      <p class="muted small">Wpisz kod organizatora, żeby zmieniać ustawienia.</p>
-      <div class="row"><input id="admin-key" class="input code" placeholder="XXXX-XXXX" autocapitalize="characters"><button class="btn primary" style="flex:none" data-act="claim-admin">OK</button></div>
+    <section class="card org-card">
+      <label for="admin-key"><b>🔒 Jesteś organizatorem?</b></label>
+      <p class="muted small">Ustawienia, osoby i usuwanie wyjazdu zmienia tylko organizator. Masz kod organizatora albo wiadomość z nim? Wpisz albo wklej całą wiadomość:</p>
+      <div class="row"><input id="admin-key" class="input code" placeholder="XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button class="btn primary" style="flex:none" data-act="claim-admin">OK</button></div>
+      <button class="btn outline" data-act="access-help">🙋 Poproś o uprawnienia</button>
     </section>`}
     <button class="btn ghost" data-act="forget" data-code="${esc(t.id)}">Usuń wyjazd z mojej listy</button>
   </main>`;
@@ -2109,7 +2112,39 @@ async function makePdf(share) {
 }
 
 // ============================================================ akcje
+const SUPPORT_TEL = '48510035576', SUPPORT_SHOW = '510 035 576';
+// rozpoznaje kod wyjazdu i kod organizatora w linku albo w całej wklejonej wiadomości
+function parseCodes(raw) {
+  const s = String(raw || '').toUpperCase();
+  const trip = (s.match(/JOIN=(?:WYJ-?)?([A-Z0-9]{6})(?![A-Z0-9])/) || s.match(/WYJ-?([A-Z0-9]{6})(?![A-Z0-9])/) || [])[1];
+  const org = (s.match(/ORG=([A-Z0-9]{4}-[A-Z0-9]{4})(?![A-Z0-9])/) || s.match(/(?:^|[^A-Z0-9-])([A-Z0-9]{4}-[A-Z0-9]{4})(?![A-Z0-9-])/) || [])[1];
+  return { trip: trip ? 'WYJ-' + trip : null, org: org || null };
+}
+async function accessHelp() {
+  const t = S.trip && S.route.code ? S.trip : null;
+  const askText = t
+    ? `Cześć! Potrzebuję uprawnień organizatora wyjazdu „${t.title}” (kod ${t.id}) w aplikacji Wyjazdy. Wyślij mi proszę kod organizatora: wyjazd → ⋯ Ustawienia → „Kod organizatora” → „Wyślij drugiej parze”.`
+    : `Cześć! Przeinstalowałem aplikację Wyjazdy i nie widzę naszego wyjazdu. Wyślij mi proszę link zaproszenia albo kod wyjazdu (WYJ-…): wyjazd → ⋯ Ustawienia → Udostępnij. Jeśli jesteś organizatorem, wyślij też kod organizatora („Wyślij drugiej parze”).`;
+  const sosText = t
+    ? `Pomoc – aplikacja Wyjazdy. Nie mam uprawnień organizatora wyjazdu „${t.title}”, kod wyjazdu: ${t.id}. Proszę o kod organizatora.`
+    : `Pomoc – aplikacja Wyjazdy. Przeinstalowałem aplikację i straciłem dostęp do wyjazdu. Nazwa wyjazdu: …`;
+  const a = encodeURIComponent(askText), b = encodeURIComponent(sosText);
+  const how = await ask({ tone: 'ok', icon: 'info', title: t ? 'Odzyskaj uprawnienia' : 'Odzyskaj wyjazd', ok: 'Kopiuj prośbę', cancel: 'Zamknij',
+    html: `<p class="muted small" style="margin:0 0 8px">${t ? 'Organizatorem jest ktoś, kto ma kod organizatora (zwykle osoba, która utworzyła wyjazd). Poproś go o kod – po wpisaniu albo wklejeniu wiadomości dostaniesz uprawnienia.' : 'Dane wyjazdów są na serwerze – nic nie przepadło. Wystarczy link zaproszenia albo kod WYJ-… od dowolnego uczestnika („Mam kod wyjazdu” – można wkleić całą wiadomość).'}</p>
+      <div class="label" style="margin:6px 0">1. Poproś uczestnika wyjazdu</div>
+      <div class="req-prev">${esc(askText)}</div>
+      <div class="req-btns"><a class="btn req-wa" href="https://wa.me/?text=${a}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
+      <a class="btn req-sms" href="sms:?body=${a}" data-dlg="0">SMS</a></div>
+      <div class="label" style="margin:14px 0 6px">2. Awaryjnie: Jarek · ${SUPPORT_SHOW}</div>
+      <div class="req-btns"><a class="btn req-wa" href="https://wa.me/${SUPPORT_TEL}?text=${b}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
+      <a class="btn req-sms" href="sms:+${SUPPORT_TEL}?body=${b}" data-dlg="0">SMS</a>
+      <a class="btn" href="tel:+${SUPPORT_TEL}" data-dlg="0">Zadzwoń</a></div>` });
+  if (how) copyText(askText, 'Skopiowano – wklej w dowolnym komunikatorze');
+}
 async function joinCode(raw) {
+  const pc = parseCodes(raw);
+  if (pc.trip && pc.org) ls.set('pendingOrg:' + pc.trip, pc.org);
+  if (pc.trip && /[\s\/=:]/.test(String(raw).trim())) raw = pc.trip;
   const code = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
   if (!code) { toast('Wpisz kod wyjazdu'); return; }
   const full = code.startsWith('WYJ-') ? code : code.startsWith('WYJ') ? 'WYJ-' + code.slice(3) : 'WYJ-' + code;
@@ -2381,8 +2416,9 @@ const actions = {
     copyText(text + '\n' + url, 'Skopiowano – wyślij drugiej osobie');
   },
   'show-admin-key': async () => { try { S.adminKey = await store.getAdminKey(S.trip.id); S.showAdminKey = true; render(); } catch (e) { fail(e); } },
+  'access-help': () => accessHelp(),
   'claim-admin': async () => {
-    const key = $('#admin-key').value;
+    const raw = $('#admin-key').value, key = parseCodes(raw).org || raw.trim();
     if (!key.trim()) return;
     const ok = await store.claimAdmin(S.trip.id, key, S.trip).catch(() => false);
     if (ok) ls.set('orgKey:' + S.trip.id, key.trim().toUpperCase());

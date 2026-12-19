@@ -1180,3 +1180,7 @@ img.ph { will-change: opacity; }
 .org-card .row .btn { flex: 1; }
 .dlg .code-big { font-size: 26px; letter-spacing: .08em; margin: 6px 0 10px; }
 .org-card .row .btn { white-space: nowrap; padding: 0 10px; }
+.welcome .small-link { font-size: 14px; font-weight: 600; opacity: .85; min-height: 40px; }
+.org-card > .btn.outline { width: 100%; margin-top: 10px; white-space: normal; }
+.req-btns .btn[href^="tel:"] { background: var(--card2, rgba(255,255,255,.08)); color: var(--text); }
+.req-btns .btn { min-width: 0; padding: 0 8px; white-space: nowrap; }
