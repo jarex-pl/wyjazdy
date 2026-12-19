@@ -258,7 +258,7 @@ function watch(code) {
     S.loading = false;
     S.trip = trip;
     S.tripMeta = meta;
-    if (trip) rememberTrip(trip);
+    if (trip) { rememberTrip(trip); autoClaimOrg(trip); }
     scheduleRender();
     if (S.pendingAdd && trip) { const c = S.pendingAdd; S.pendingAdd = null; quickCur(c); }
     if (S.pendingCat && trip) { const c = S.pendingCat; S.pendingCat = null; setTimeout(() => addWithCat(c), 50); }
@@ -1179,7 +1179,30 @@ function renderMemberSheet() {
 }
 
 // ------------------------------------------------------------ edycja wyjazdu
+function remindOrgKey(code, k) {
+  ask({ tone: 'info', icon: 'info', title: 'Zapisz kod organizatora', ok: 'Kopiuj kod', cancel: 'Później',
+    html: `<div class="code-big center">${esc(k)}</div><p>Jesteś organizatorem tego wyjazdu. Ten kod przywróci Ci uprawnienia po zmianie telefonu lub ponownej instalacji aplikacji. Możesz też dać go drugiej parze, żeby była współorganizatorem.</p><p class="small">Znajdziesz go zawsze w: Ustawienia wyjazdu → Kod organizatora.</p>` })
+    .then((ok) => { if (ok) { copyText(k, 'Skopiowano – zapisz go np. w notatkach'); ls.set('orgSaved:' + code, true); } });
+}
+/** Kod organizatora z zaproszenia (?org=) albo zapamiętany na telefonie → uprawnienia organizatora same wracają. */
+let orgClaiming = false;
+async function autoClaimOrg(trip) {
+  if (orgClaiming || !trip || (trip.admins || []).includes(S.uid)) return;
+  const key = ls.get('pendingOrg:' + trip.id, null) || ls.get('orgKey:' + trip.id, null);
+  if (!key) return;
+  orgClaiming = true;
+  const ok = await store.claimAdmin(trip.id, key, trip).catch(() => false);
+  orgClaiming = false;
+  try { localStorage.removeItem('pendingOrg:' + trip.id); } catch (e) {}
+  if (ok) { ls.set('orgKey:' + trip.id, key); toast('Jesteś organizatorem tego wyjazdu 🔑', 3500); }
+}
+function ensureAdminKey() {
+  if (!S.trip || !isAdmin() || S.adminKey || S.adminKeyLoading) return;
+  S.adminKeyLoading = true;
+  store.getAdminKey(S.trip.id).then((k) => { S.adminKey = k; if (k) ls.set('orgKey:' + S.trip.id, k); S.adminKeyLoading = false; scheduleRender(); }).catch(() => { S.adminKeyLoading = false; });
+}
 function viewEdit() {
+  ensureAdminKey();
   const t = S.trip, admin = isAdmin(), me = meId();
   const used = new Set();
   S.expenses.forEach((e) => { used.add(e.payer); if (e.recipient) used.add(e.recipient); (e.splitAmong || []).forEach((x) => used.add(x)); Object.keys(e.shares || {}).forEach((x) => used.add(x)); });
@@ -1217,10 +1240,14 @@ function viewEdit() {
       <textarea id="st-cats" class="input" rows="5">${esc((t.categories || DEFAULT_CATEGORIES).join('\n'))}</textarea>
       <button class="btn primary" data-act="save-settings">Zapisz ustawienia</button>
     </section>
-    <section class="card">
-      <b>Drugi organizator</b>
-      <p class="muted small">Daj ten kod osobie, która też ma zarządzać wyjazdem.</p>
-      ${S.showAdminKey ? `<div class="code-big center">${esc(S.adminKey || '…')}</div>` : `<button class="btn" data-act="show-admin-key">${ico.key} Pokaż kod organizatora</button>`}
+    <section class="card org-card">
+      <b>🔑 Kod organizatora</b>
+      <p class="muted small"><b style="color:var(--warn)">Zapisz go</b> – po odinstalowaniu aplikacji albo na nowym telefonie tylko ten kod przywróci uprawnienia organizatora. Daj go też drugiej parze, żeby wyjazdem mogła zarządzać więcej niż jedna osoba.</p>
+      <div class="code-big center">${esc(S.adminKey || '…')}</div>
+      <div class="row" style="gap:8px">
+        <button class="btn" data-act="copy-admin-key">📋 Kopiuj</button>
+        <button class="btn primary" data-act="share-admin">📤 Wyślij drugiej parze</button>
+      </div>
     </section>
     <button class="btn danger" data-act="delete-trip">Usuń cały wyjazd</button>` : `
     <section class="card">
@@ -2179,6 +2206,7 @@ const actions = {
       if (n.meId) ls.set('me:' + code, n.meId);
       S.newTrip = null;
       go('#/t/' + code);
+      store.getAdminKey(code).then((k) => { if (!k) return; ls.set('orgKey:' + code, k); setTimeout(() => remindOrgKey(code, k), 1800); }).catch(() => {});
       toast(rateSource === 'NBP' ? `Gotowe! Kurs NBP: ${fmtRate(rate)} zł` : 'Gotowe! Sprawdź kurs w ustawieniach wyjazdu', 3500);
     } catch (e) { el.disabled = false; el.textContent = 'Utwórz wyjazd'; fail(e); }
   },
@@ -2343,12 +2371,22 @@ const actions = {
     S.nbpDate = null;
     store.updateTrip(t.id, patch).then(() => toast('Zapisano ustawienia')).catch(fail);
   },
+  'copy-admin-key': () => { if (S.adminKey) { copyText(S.adminKey, 'Skopiowano kod organizatora'); ls.set('orgSaved:' + S.trip.id, true); } },
+  'share-admin': async () => {
+    if (!S.adminKey) return;
+    const url = inviteUrl() + '&org=' + encodeURIComponent(S.adminKey);
+    const text = `Zostań współorganizatorem wyjazdu „${S.trip.title}” w aplikacji Wyjazdy.\nKod wyjazdu: ${S.trip.id}\nKod organizatora: ${S.adminKey}\n(w aplikacji: Ustawienia wyjazdu → „Jesteś organizatorem?” → wpisz kod)`;
+    ls.set('orgSaved:' + S.trip.id, true);
+    if (navigator.share) { try { await navigator.share({ title: S.trip.title, text, url }); return; } catch (e) { return; } }
+    copyText(text + '\n' + url, 'Skopiowano – wyślij drugiej osobie');
+  },
   'show-admin-key': async () => { try { S.adminKey = await store.getAdminKey(S.trip.id); S.showAdminKey = true; render(); } catch (e) { fail(e); } },
   'claim-admin': async () => {
     const key = $('#admin-key').value;
     if (!key.trim()) return;
     const ok = await store.claimAdmin(S.trip.id, key, S.trip).catch(() => false);
-    toast(ok ? 'Jesteś teraz organizatorem' : 'Nieprawidłowy kod organizatora');
+    if (ok) ls.set('orgKey:' + S.trip.id, key.trim().toUpperCase());
+    toast(ok ? 'Jesteś teraz organizatorem 🔑' : 'Nieprawidłowy kod organizatora');
   },
   'delete-trip': async () => {
     if (!await ask({ tone: 'danger', title: 'Usunąć cały wyjazd?', text: 'Zniknie u wszystkich uczestników, razem z wydatkami. Tego nie da się cofnąć. Wpisz USUŃ, żeby potwierdzić.', confirmWord: 'USUŃ', ok: 'Usuń' })) return;
@@ -2698,6 +2736,8 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   const join = params.get('join'), add = params.get('add');
   if (join || add) history.replaceState(null, '', location.pathname + location.hash);
+  const org = params.get('org');
+  if (join && org) ls.set('pendingOrg:' + (join.toUpperCase().startsWith('WYJ') ? join.toUpperCase() : 'WYJ-' + join.toUpperCase()), org.trim().toUpperCase());
   if (join) { await joinCode(join); onRoute(); hideIntro(); return; }
   if (add) { const last = ls.get('lastTrip', null); if (last) { S.pendingAdd = add === 'PLN' ? 'PLN' : 'foreign'; location.hash = '#/t/' + last; } }
   onRoute();

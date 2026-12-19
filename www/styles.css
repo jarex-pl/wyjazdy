@@ -1177,3 +1177,6 @@ img.ph { will-change: opacity; }
 .qwho button.on .av, .payers .payer.on .av { box-shadow: 0 0 0 2px #4ADE80; }
 [data-theme="light"] .qwho button.on, [data-theme="light"] .payers .payer.on { border-color: #16A34A; box-shadow: 0 0 0 4px rgba(22,163,74,.14), 0 0 12px rgba(22,163,74,.22); }
 [data-theme="light"] .qwho button.on .av, [data-theme="light"] .payers .payer.on .av { box-shadow: 0 0 0 2px #16A34A; }
+.org-card .row .btn { flex: 1; }
+.dlg .code-big { font-size: 26px; letter-spacing: .08em; margin: 6px 0 10px; }
+.org-card .row .btn { white-space: nowrap; padding: 0 10px; }
