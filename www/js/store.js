@@ -130,6 +130,7 @@ class FirebaseStore {
     await fb.setDoc(fb.doc(this.db, 'trips', code, 'private', 'admin'), { key });
     return key;
   }
+  async signOut() { await this.auth.signOut(); }
   async masterLogout() { await this.fb.deleteDoc(this.fb.doc(this.db, 'masterClaims', this.uid)); }
 
   // Administrator aplikacji (numer z config/master): organizator każdego wyjazdu + lista wszystkich wyjazdów.
@@ -238,6 +239,7 @@ class LocalStore {
   async grantAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = Array.from(new Set([...(t.admins || []), uid])); this._set('trip:' + code, t); }
   async revokeAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = (t.admins || []).filter((x) => x !== uid); t.adminKey = newAdminKey(); this._set('trip:' + code, t); return t.adminKey; }
   async masterLogout() {}
+  async signOut() { localStorage.removeItem('demo:uid'); }
   async listAllTrips() { return Object.keys(localStorage).filter((k) => k.startsWith('demo:trip:')).map((k) => ({ ...JSON.parse(localStorage.getItem(k)), id: k.slice(10) })); }
   async deleteTrip(code) {
     localStorage.removeItem('demo:trip:' + code);

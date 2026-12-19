@@ -1227,3 +1227,10 @@ img.ph { will-change: opacity; }
 .navbar a span { white-space: nowrap; }
 .brand .adm-badge { margin-left: 8px; font-size: 10px; font-weight: 800; letter-spacing: .12em; padding: 3px 8px; border-radius: 999px; background: rgba(245,158,11,.18); color: #fbbf24; text-decoration: none; align-self: center; }
 .acc-row .grow[role="button"] { cursor: pointer; }
+.who-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; text-align: left; }
+.who-opt.on { outline: 2px solid #34c759; box-shadow: 0 0 0 4px rgba(52,199,89,.18); }
+.acc-grp { font-size: 12px; opacity: .6; }
+.setrow.danger-row .grow, .setrow.danger-row .si { color: #f87171; }
+.card.me-card { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; }
+.me-card .grow { display: flex; flex-direction: column; min-width: 0; }
+.me-card .grow b { font-size: 16px; }
