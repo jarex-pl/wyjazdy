@@ -26,6 +26,8 @@ service cloud.firestore {
       let p = /databases/$(database)/documents/masterClaims/$(request.auth.uid);
       return signedIn() && exists(p) && passOk(get(p).data.pass);
     }
+    // Organizator może wyłączyć komuś dostęp (lista blocked w wyjeździe).
+    function blockedIn(t) { return request.auth.uid in t.get('blocked', []); }
     function validExpense() {
       let d = request.resource.data;
       return d.amount is number && d.amount > 0 && d.amount < 10000000
@@ -53,22 +55,22 @@ service cloud.firestore {
 
     match /trips/{tripId} {
       // Wyjazd odczyta tylko ktoś, kto zna kod. Listę wszystkich widzi tylko administrator aplikacji.
-      allow get: if signedIn();
+      allow get: if signedIn() && (resource == null || !blockedIn(resource.data));
       allow list: if isMaster();
       allow create: if signedIn() && request.resource.data.admins == [request.auth.uid];
       allow update, delete: if isAdminOf(tripId);
 
       match /expenses/{expenseId} {
-        allow read: if signedIn();
-        // Wydatki dodaje każdy uczestnik, ale tylko gdy wyjazd nie jest rozliczony.
-        allow create, update: if signedIn() && trip(tripId).status == 'open' && validExpense();
+        allow read: if signedIn() && !blockedIn(trip(tripId));
+        // Wydatki dodaje każdy uczestnik (poza zablokowanymi), ale tylko gdy wyjazd nie jest rozliczony.
+        allow create, update: if signedIn() && trip(tripId).status == 'open' && !blockedIn(trip(tripId)) && validExpense();
         allow delete: if signedIn() && (trip(tripId).status == 'open' || isAdminOf(tripId));
       }
 
       // Zdjęcia paragonów (osobno, żeby lista wydatków była lekka).
       match /receipts/{expenseId} {
-        allow read: if signedIn();
-        allow create, update: if signedIn() && trip(tripId).status == 'open'
+        allow read: if signedIn() && !blockedIn(trip(tripId));
+        allow create, update: if signedIn() && trip(tripId).status == 'open' && !blockedIn(trip(tripId))
           && request.resource.data.data is string && request.resource.data.data.size() < 1000000;
         allow delete: if signedIn();
       }

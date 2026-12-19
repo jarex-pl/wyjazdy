@@ -229,7 +229,7 @@ function onRoute() {
   if (r.code !== S.watching) {
     stopWatching();
     closeAdd(); closePicker(); S.msheet = null; S.q = null;
-    S.trip = null; S.expenses = []; S.adminKey = null; S.showAdminKey = false; S.filter = 'all';
+    S.trip = null; S.tripDenied = false; S.expenses = []; S.adminKey = null; S.showAdminKey = false; S.filter = 'all';
     if (r.code) watch(r.code);
   }
   if (r.name === 'new' && !S.newTrip) startNewTrip();
@@ -265,7 +265,7 @@ function watch(code) {
     scheduleRender();
     if (S.pendingAdd && trip) { const c = S.pendingAdd; S.pendingAdd = null; quickCur(c); }
     if (S.pendingCat && trip) { const c = S.pendingCat; S.pendingCat = null; setTimeout(() => addWithCat(c), 50); }
-  }, (e) => { S.loading = false; S.trip = null; fail(e); scheduleRender(); }));
+  }, (e) => { S.loading = false; S.trip = null; S.tripDenied = String(e && (e.code || e.message)).includes('permission'); if (!S.tripDenied) fail(e); scheduleRender(); }));
   S.unsub.push(store.watchExpenses(code, (list, meta) => {
     S.expenses = list;
     S.meta = meta;
@@ -392,7 +392,7 @@ function avatar(id, cls = '') {
 // ------------------------------------------------------------ paski
 function navbar(active) {
   const it = (k, href, label, icon) => `<a href="${href}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${icon}<span>${label}</span></a>`;
-  return `<nav class="navbar" aria-label="Menu">${it('home', '#/', 'Wyjazdy', ico.globe)}${it('reports', '#/reports', 'Raporty', ico.pie)}${it('settings', '#/settings', 'Ustawienia', ico.gear)}</nav>`;
+  return `<nav class="navbar" aria-label="Menu">${it('home', '#/', 'Wyjazdy', ico.globe)}${it('reports', '#/reports', 'Raporty', ico.pie)}${it('settings', '#/settings', 'Ustawienia', ico.gear)}${isMasterOn() ? it('admin', '#/admin', 'Administracja', ico.key) : ''}</nav>`;
 }
 const TRIP_TABS = ['', 'expenses', 'settle', 'people'];
 function tripTabs(active) {
@@ -463,7 +463,7 @@ function viewHome() {
   const hist = ls.get('history', []);
   if (!hist.length) return viewWelcome();
   const upd = S.update;
-  const f = S.homeFilter || 'all';
+  const f = S.homeFilter || ls.get('homeFilter', 'all');
   const cur = hist.find((h) => h.code === leadCode()) || hist[0];
   const list = hist.filter((h) => f === 'all' || (f === 'open' ? !isDone(h) : isDone(h)));
   const tab = (k, label) => `<button class="${f === k ? 'on' : ''}" data-act="home-filter" data-v="${k}" aria-pressed="${f === k}">${label}</button>`;
@@ -493,7 +493,7 @@ function viewHome() {
       </a>
       <a class="btn primary big" href="#/t/${esc(cur.code)}">${isDone(cur) ? 'Otwórz wyjazd' : `${ico.plus} Dodaj wydatek`}</a>
     </section>
-    <div class="sec-title">Moje wyjazdy <span class="muted small">${hist.length}</span>${isMasterOn() ? `<a class="adm-link" href="#/admin">🛡 Wszystkie</a>` : ''}</div>
+    <div class="sec-title">Moje wyjazdy <span class="muted small">${hist.length}</span></div>
     <div class="seg" role="group" aria-label="Filtr wyjazdów">${tab('all', 'Wszystkie')}${tab('open', 'W trakcie')}${tab('closed', 'Rozliczone')}</div>
     <div class="tcards">${list.length ? list.map(tripCard).join('') : '<div class="empty">Brak wyjazdów w tej grupie.</div>'}</div>
     <p class="hint">„⋯” na zdjęciu: wiodący wyjazd albo usuwanie</p>
@@ -603,6 +603,13 @@ function readMemberForm(prefix, pair) {
 // ------------------------------------------------------------ wyjazd
 function viewTripRoute() {
   if (S.loading && !S.trip) return `<main class="page center-page"><div class="spinner"></div><p class="muted">Łączenie…</p></main>`;
+  if (!S.trip && S.tripDenied) return `
+    <main class="page center-page">
+      <h2>Brak dostępu</h2>
+      <p class="muted">Organizator wyłączył Ci dostęp do wyjazdu ${esc(S.route.code)}. Jeśli to pomyłka, poproś go o ponowne włączenie (zakładka Dostęp).</p>
+      <button class="btn" data-act="forget" data-code="${esc(S.route.code)}">Usuń z mojej listy</button>
+      <a class="btn primary" href="#/">Wróć</a>
+    </main>`;
   if (!S.trip) return `
     <main class="page center-page">
       <h2>Nie znaleziono wyjazdu</h2>
@@ -1126,7 +1133,7 @@ function viewSettings() {
     <div class="label">Dostęp</div>
     <div class="list">
       <button class="setrow" data-act="access-help"><span class="si">${ico.users}</span><span class="grow">Odzyskaj wyjazdy<span class="sub">Po nowej instalacji lub zmianie telefonu</span></span>${ico.chev}</button>
-      ${isMasterOn() ? `<a class="setrow" href="#/admin"><span class="si">${ico.key}</span><span class="grow">Wszystkie wyjazdy<span class="sub">Administrator aplikacji</span></span>${ico.chev}</a>`
+      ${isMasterOn() ? `<a class="setrow" href="#/admin"><span class="si">${ico.key}</span><span class="grow">Administracja<span class="sub">Wszystkie wyjazdy, osoby i uprawnienia</span></span>${ico.chev}</a>`
       : `<button class="setrow" data-act="master-login"><span class="si">${ico.key}</span><span class="grow">Zaloguj jako administrator<span class="sub">Login i hasło właściciela aplikacji</span></span>${ico.chev}</button>`}
     </div>
     <div class="label">Aplikacja</div>
@@ -1185,9 +1192,11 @@ function viewAccess() {
       const who = j.person || (m ? m.name : j.name) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
       const grp = j.person && m && m.name !== j.person ? m.name : '';
       const sub = j.old ? 'nieznane urządzenie – pojawi się po otwarciu wyjazdu w nowej wersji' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, agoTxt(j.seen)].filter(Boolean).join(' · ');
-      return `<div class="acc-row">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
-        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${org ? '<i class="acc-tag org">ORGANIZATOR</i>' : ''}<span class="sub">${esc(sub)}</span></span>
-        ${me ? `<button class="btn sm" data-act="who-change">Zmień</button>` : org ? `<button class="btn sm" data-act="acc-revoke" data-uid="${esc(j.uid)}">Odbierz</button>` : `<button class="btn sm primary" data-act="acc-grant" data-uid="${esc(j.uid)}">Nadaj</button>`}</div>`;
+      const role = roleOf(t, j.uid);
+      return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
+        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub)}</span></span>
+        ${me ? `<i class="acc-tag org">${ROLE_TXT[role].toUpperCase()}</i>` : ''}</div>
+        ${me ? '' : roleSeg(t.id, j.uid, role)}</div>`;
     }).join('');
   }
   return `
@@ -1197,12 +1206,13 @@ function viewAccess() {
     <div class="sec-title">1. Zaproś uczestników</div>
     ${inviteCard(t)}
     ${admin ? `
-    <div class="sec-title">2. Podłączone urządzenia</div>
+    <div class="sec-title">2. Osoby z dostępem</div>
     <section class="card acc-list">
-      ${isMasterOn() && !real ? `<div class="banner info sos-banner">🛡 Jesteś administratorem aplikacji – masz uprawnienia organizatora w każdym wyjeździe.<button class="btn primary sm" data-act="sos-permanent">Dodaj mnie do organizatorów tego wyjazdu</button></div>` : ''}
+      ${ROLE_LEGEND}
+      ${isMasterOn() && !real ? `<div class="banner info sos-banner">🛡 Jako administrator aplikacji masz tu uprawnienia organizatora.</div>` : ''}
       ${joined ? (rows || '<p class="muted small">Nikt jeszcze nie dołączył.</p>') : '<p class="muted small">Wczytywanie…</p>'}
       ${S.joined && S.joined.code === t.id && S.joined.err ? '<p class="banner warn small">Nie udało się wczytać listy urządzeń. Administrator musi opublikować aktualne reguły w Firebase.</p>' : ''}
-      <p class="muted small" style="margin:10px 0 0"><b>Nadaj</b> – osoba zostaje organizatorem (ustawienia, osoby, rozliczenie, usuwanie). <b>Odbierz</b> – traci uprawnienia, a kod organizatora zmienia się na nowy. Urządzenie pojawia się na liście, gdy uczestnik otworzy wyjazd. Stuknij nazwę, żeby ją podpisać (np. „telefon Agi”).</p>
+      <p class="muted small" style="margin:10px 0 0">Telefon pojawia się tu sam, gdy ktoś otworzy wyjazd. Stuknij nazwę, żeby ją podpisać (np. „telefon Agi”). Po odebraniu roli organizatora kod organizatora zmienia się na nowy.</p>
     </section>
     <div class="sec-title">3. Kod organizatora</div>
     <section class="card org-card">
@@ -1265,6 +1275,12 @@ async function whoDialog(onlyMember) {
   await ask({ tone: 'info', icon: 'info', title: onlyMember ? 'Która to osoba?' : 'Kim jesteś?', cancel: onlyMember ? 'Pomiń' : 'Anuluj', noOk: true,
     html: `<p class="muted small" style="margin:0 0 10px">Organizator zobaczy w zakładce Dostęp, kto korzysta z tego telefonu. Możesz to zmienić w każdej chwili.</p><div class="who-list">${btns}</div>` });
 }
+const roleOf = (trip, uid) => (trip.admins || []).includes(uid) ? 'org' : (trip.blocked || []).includes(uid) ? 'blocked' : 'member';
+const ROLE_TXT = { blocked: 'Bez dostępu', member: 'Uczestnik', org: 'Organizator' };
+function roleSeg(code, uid, role) {
+  return `<div class="role-seg" role="group" aria-label="Uprawnienia">${['blocked', 'member', 'org'].map((r) => `<button class="${r === role ? 'on r-' + r : ''}" data-act="set-role" data-code="${esc(code)}" data-uid="${esc(uid)}" data-r="${r}">${ROLE_TXT[r]}</button>`).join('')}</div>`;
+}
+const ROLE_LEGEND = `<div class="role-legend"><span><b>Uczestnik</b> widzi wyjazd i dodaje wydatki.</span><span><b>Organizator</b> – dodatkowo ustawienia, osoby, rozliczenie i usuwanie.</span><span><b>Bez dostępu</b> – nie widzi wyjazdu i nie dodaje wydatków.</span></div>`;
 let touchBusy = false;
 function touchJoined() {
   const t = S.trip;
@@ -2316,27 +2332,64 @@ function loadAllTrips(force) {
     .catch((e) => { S.allTrips = []; S.allTripsAt = Date.now(); if (String(e && e.code).includes('permission')) { ls.set('masterOn', false); toast('Brak uprawnień administratora'); go('#/settings'); } })
     .finally(() => { allLoading = false; scheduleRender(); });
 }
+let peopleLoading = false;
+function loadAllPeople(force) {
+  if (peopleLoading || !S.allTrips || (!force && S.allPeople && Date.now() - S.allPeopleAt < 30000)) return;
+  peopleLoading = true;
+  Promise.all(S.allTrips.map((t) => store.listJoined(t.id).then((l) => [t, l]).catch(() => [t, []])))
+    .then((res) => {
+      const map = {};
+      res.forEach(([t, list]) => {
+        const add = (uid, j) => { const p = map[uid] || (map[uid] = { uid, trips: [] }); if (j) { if ((j.seen || 0) >= (p.seen || 0)) Object.assign(p, { person: j.person, name: j.name, device: j.device, app: j.app, label: j.label || p.label, seen: j.seen, member: j.member, mname: ((t.members || []).find((m) => m.id === j.member) || {}).name }); } p.trips.push(t.id); };
+        list.forEach((j) => add(j.uid, j));
+        (t.admins || []).forEach((u) => { if (!list.find((j) => j.uid === u)) add(u, null); });
+      });
+      S.allPeople = Object.values(map).sort((a, b) => (b.seen || 0) - (a.seen || 0)); S.allPeopleAt = Date.now();
+    }).finally(() => { peopleLoading = false; scheduleRender(); });
+}
 function viewAdmin() {
-  if (!isMasterOn()) return `<main class="page"><header class="topbar"><a class="ibtn" href="#/settings" aria-label="Wróć">${ico.back}</a><h1>Administrator</h1><span style="width:44px"></span></header><section class="card"><p>Zaloguj się jako administrator w Ustawieniach.</p></section></main>`;
+  if (!isMasterOn()) return `<main class="page nav-pad"><header class="topbar left"><h1>Administracja</h1></header><section class="card"><p>Zaloguj się jako administrator w Ustawieniach.</p></section></main>${navbar('admin')}`;
   loadAllTrips();
-  const list = [...(S.allTrips || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const mine = new Set(ls.get('history', []).map((x) => x.code));
-  const missing = list.filter((t) => !mine.has(t.id)).length;
-  return `<main class="page">
-    <header class="topbar"><a class="ibtn" href="#/settings" aria-label="Wróć">${ico.back}</a><h1>Wszystkie wyjazdy</h1><span style="width:44px"></span></header>
-    <p class="muted small" style="margin:0 4px 10px">🛡 Administrator aplikacji – widzisz wszystkie wyjazdy i masz w nich uprawnienia organizatora.</p>
-    ${!S.allTrips ? '<section class="card"><p class="muted">Wczytywanie…</p></section>' : `
-    ${missing ? `<button class="btn primary" data-act="adm-addall">Dodaj ${missing === 1 ? 'brakujący wyjazd' : 'brakujące wyjazdy (' + missing + ')'} do mojej listy</button>` : ''}
+  const tab = S.admTab || 'trips';
+  const seg = (k, l) => `<button class="${tab === k ? 'on' : ''}" data-act="adm-tab" data-v="${k}">${l}</button>`;
+  let body = '';
+  if (!S.allTrips) body = '<section class="card"><p class="muted">Wczytywanie…</p></section>';
+  else if (tab === 'trips') {
+    const list = [...S.allTrips].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const mine = new Set(ls.get('history', []).map((x) => x.code));
+    const missing = list.filter((t) => !mine.has(t.id)).length;
+    body = `<p class="muted small adm-intro">Wszystkie wyjazdy na serwerze. W każdym masz uprawnienia organizatora.</p>
+    ${missing ? `<button class="btn primary" data-act="adm-addall">Dodaj ${missing === 1 ? 'brakujący wyjazd' : 'brakujące wyjazdy (' + missing + ')'} do „Moje wyjazdy”</button>` : ''}
     <div class="list adm-list">${list.length ? list.map((t) => `
       <div class="adm-row">
         <button class="grow adm-open" data-act="adm-open" data-code="${esc(t.id)}"><b>${esc(t.title || t.id)}</b>
           <span class="sub">${esc(t.id)} · ${t.status === 'closed' ? 'rozliczony' : 'w trakcie'} · organizatorów: ${(t.admins || []).length}</span>
           <span class="sub">${(t.members || []).map((m) => esc(m.name || '')).join(', ')}</span></button>
         ${mine.has(t.id) ? '<i class="acc-tag org">NA LIŚCIE</i>' : `<button class="btn sm" data-act="adm-add" data-code="${esc(t.id)}">Dodaj</button>`}
-      </div>`).join('') : '<p class="muted small" style="padding:12px">Brak wyjazdów.</p>'}</div>`}
-    <button class="btn" data-act="adm-pass">🔑 Zmień login i hasło</button>
-    <button class="btn ghost" data-act="adm-logout">Wyloguj administratora na tym urządzeniu</button>
-  </main>`;
+      </div>`).join('') : '<p class="muted small" style="padding:12px">Brak wyjazdów.</p>'}</div>`;
+  } else if (tab === 'people') {
+    loadAllPeople();
+    const ppl = S.allPeople;
+    body = `<p class="muted small adm-intro">Każdy telefon lub przeglądarka, które otworzyły jakiś wyjazd. Przy każdym wyjeździe ustawiasz uprawnienia.</p>${ROLE_LEGEND}
+    ${!ppl ? '<section class="card"><p class="muted">Wczytywanie…</p></section>' : ppl.length ? ppl.map((p) => {
+      const who = p.person || p.mname || p.name || (p.device ? 'Nie wybrano osoby' : 'Organizator (nieznane urządzenie)');
+      const grp = p.person && p.mname && p.mname !== p.person ? p.mname : '';
+      const sub = [p.label ? '„' + p.label + '”' : '', p.device, p.app, agoTxt(p.seen)].filter(Boolean).join(' · ');
+      return `<section class="card ppl-card"><div class="acc-head"><span class="acc-ph">${ico.user}</span><span class="grow"><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${p.uid === S.uid ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub || 'urządzenie sprzed aktualizacji')}</span></span></div>
+        ${p.trips.map((code) => { const t = S.allTrips.find((x) => x.id === code); if (!t) return ''; return `<div class="ppl-trip"><span>${esc(t.title || code)}</span>${p.uid === S.uid ? `<i class="acc-tag org">${ROLE_TXT[roleOf(t, p.uid)].toUpperCase()}</i>` : roleSeg(code, p.uid, roleOf(t, p.uid))}</div>`; }).join('')}</section>`;
+    }).join('') : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>'}`;
+  } else {
+    body = `<p class="muted small adm-intro">Konto administratora aplikacji na tym urządzeniu.</p>
+    <div class="list">
+      <button class="setrow" data-act="adm-pass"><span class="si">${ico.key}</span><span class="grow">Zmień login i hasło<span class="sub">Inne urządzenia administratora zostaną wylogowane</span></span>${ico.chev}</button>
+      <button class="setrow danger-row" data-act="adm-logout"><span class="si">${ico.close}</span><span class="grow">Wyloguj administratora<span class="sub">Tylko na tym urządzeniu</span></span>${ico.chev}</button>
+    </div>`;
+  }
+  return `<main class="page nav-pad">
+    <header class="topbar left"><h1>Administracja</h1></header>
+    <div class="seg" role="group" aria-label="Administracja">${seg('trips', 'Wyjazdy')}${seg('people', 'Osoby')}${seg('account', 'Konto')}</div>
+    ${body}
+  </main>${navbar('admin')}`;
 }
 async function joinCode(raw) {
   const pc = parseCodes(raw);
@@ -2379,7 +2432,7 @@ const actions = {
     toast(`Wiodący wyjazd: ${h ? h.title : code}${isNative ? ' · widżety pokazują go teraz' : ''}`, 3500);
     if (isNative && S.watching !== code) go('#/t/' + code + '/dash');
   },
-  'home-filter': (el) => { S.homeFilter = el.dataset.v; render(); },
+  'home-filter': (el) => { S.homeFilter = el.dataset.v; ls.set('homeFilter', el.dataset.v); render(); },
   'trip-menu': (el) => renderTripMenu(el.dataset.code),
   'tm-close': () => closePicker(),
   'tm-close-nav': (el) => { closePicker(); go(el.getAttribute('href')); },
@@ -2657,6 +2710,24 @@ const actions = {
   },
   'adm-pass': () => masterSetPass(false),
   'master-login': () => masterLogin(),
+  'adm-tab': (el) => { S.admTab = el.dataset.v; if (S.admTab === 'people') loadAllPeople(true); render(); },
+  'set-role': async (el) => {
+    const { code, uid, r } = el.dataset;
+    const trip = S.trip && S.trip.id === code ? S.trip : (S.allTrips || []).find((x) => x.id === code);
+    if (!trip) return;
+    const cur = roleOf(trip, uid);
+    if (cur === r) return;
+    if (uid === S.uid) { toast('Nie możesz zmienić własnych uprawnień'); return; }
+    if (cur === 'org' && (trip.admins || []).length <= 1 && !isMasterOn()) { toast('Wyjazd musi mieć co najmniej jednego organizatora'); return; }
+    const msg = { org: 'Będzie mógł zmieniać ustawienia i osoby, rozliczać i usuwać wyjazd.', member: cur === 'org' ? 'Straci uprawnienia organizatora – nadal zobaczy wyjazd i doda wydatki. Kod organizatora zmieni się na nowy.' : 'Znowu zobaczy wyjazd i będzie mógł dodawać wydatki.', blocked: 'Nie zobaczy wyjazdu i nie doda wydatków. Dotychczasowe wydatki zostają.' + (cur === 'org' ? ' Kod organizatora zmieni się na nowy.' : '') }[r];
+    if (!await ask({ tone: r === 'blocked' ? 'danger' : 'info', icon: r === 'blocked' ? 'warn' : 'info', title: `${ROLE_TXT[r]} – „${trip.title}”?`, text: msg, ok: 'Zmień' })) return;
+    try {
+      const res = await store.setRole(code, uid, r, trip);
+      trip.admins = res.admins; trip.blocked = res.blocked;
+      if (res.key && S.trip && S.trip.id === code) { S.adminKey = res.key; ls.set('orgKey:' + code, res.key); }
+      toast('Ustawiono: ' + ROLE_TXT[r]); render();
+    } catch (e) { fail(e); }
+  },
   'adm-open': (el) => go('#/t/' + el.dataset.code),
   'adm-add': (el) => { const t = (S.allTrips || []).find((x) => x.id === el.dataset.code); if (!t) return; const h = ls.get('history', []); if (!h.find((x) => x.code === t.id)) { h.push(histEntry(t)); ls.set('history', h); } render(); toast('Dodano do mojej listy'); },
   'adm-addall': () => { const h = ls.get('history', []); (S.allTrips || []).forEach((t) => { if (!h.find((x) => x.code === t.id)) h.push(histEntry(t)); }); ls.set('history', h); render(); toast('Dodano wyjazdy do mojej listy'); },
@@ -3033,9 +3104,9 @@ document.addEventListener('touchend', (e) => {
     if (n !== S.repTab) { S.repTab = n; render(); }
     return;
   }
-  const order = ['#/', '#/reports', '#/settings'];
-  const cur = r.name === 'home' ? 0 : r.name === 'reports' ? 1 : r.name === 'settings' ? 2 : -1;
-  if (cur >= 0) { const n = cur + (dx < 0 ? 1 : -1); if (n >= 0 && n < 3) go(order[n]); return; }
+  const order = isMasterOn() ? ['#/', '#/reports', '#/settings', '#/admin'] : ['#/', '#/reports', '#/settings'];
+  const cur = r.name === 'home' ? 0 : r.name === 'reports' ? 1 : r.name === 'settings' ? 2 : r.name === 'admin' && isMasterOn() ? 3 : -1;
+  if (cur >= 0) { const n = cur + (dx < 0 ? 1 : -1); if (n >= 0 && n < order.length) go(order[n]); return; }
   if (r.name === 'trip') {
     const i = TRIP_TABS.indexOf(r.sub || '');
     if (i < 0) { if (dx > 0) go('#/t/' + r.code); return; }

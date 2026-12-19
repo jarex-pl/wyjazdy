@@ -121,6 +121,19 @@ class FirebaseStore {
     return snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
   }
   setJoinedLabel(code, uid, label) { return this.fb.updateDoc(this.fb.doc(this.db, 'trips', code, 'joined', uid), { label }); }
+  async setRole(code, uid, role, trip) {
+    const { fb } = this;
+    const admins = new Set(trip.admins || []), blocked = new Set(trip.blocked || []), wasOrg = admins.has(uid);
+    if (role === 'org') { admins.add(uid); blocked.delete(uid); } else { admins.delete(uid); if (role === 'blocked') blocked.add(uid); else blocked.delete(uid); }
+    const res = { admins: [...admins], blocked: [...blocked], key: null };
+    await fb.updateDoc(this.tripRef(code), { admins: res.admins, blocked: res.blocked });
+    if (wasOrg && role !== 'org') {
+      try { await fb.deleteDoc(fb.doc(this.db, 'trips', code, 'adminClaims', uid)); } catch (e) {}
+      res.key = newAdminKey();
+      await fb.setDoc(fb.doc(this.db, 'trips', code, 'private', 'admin'), { key: res.key });
+    }
+    return res;
+  }
   grantAdmin(code, uid, trip) { return this.fb.updateDoc(this.tripRef(code), { admins: Array.from(new Set([...(trip.admins || []), uid])) }); }
   async revokeAdmin(code, uid, trip) {
     const { fb } = this;
@@ -236,6 +249,12 @@ class LocalStore {
   async touchJoined(code, data) { const j = this._get('joined:' + code, {}); j[this.uid] = { ...(j[this.uid] || {}), ...data, seen: Date.now() }; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async listJoined(code) { return Object.entries(this._get('joined:' + code, {})).map(([uid, v]) => ({ ...v, uid })); }
   async setJoinedLabel(code, uid, label) { const j = this._get('joined:' + code, {}); if (j[uid]) j[uid].label = label; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
+  async setRole(code, uid, role) {
+    const t = this._get('trip:' + code, null), admins = new Set(t.admins || []), blocked = new Set(t.blocked || []), wasOrg = admins.has(uid);
+    if (role === 'org') { admins.add(uid); blocked.delete(uid); } else { admins.delete(uid); if (role === 'blocked') blocked.add(uid); else blocked.delete(uid); }
+    t.admins = [...admins]; t.blocked = [...blocked]; if (wasOrg && role !== 'org') t.adminKey = newAdminKey();
+    this._set('trip:' + code, t); return { admins: t.admins, blocked: t.blocked, key: wasOrg && role !== 'org' ? t.adminKey : null };
+  }
   async grantAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = Array.from(new Set([...(t.admins || []), uid])); this._set('trip:' + code, t); }
   async revokeAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = (t.admins || []).filter((x) => x !== uid); t.adminKey = newAdminKey(); this._set('trip:' + code, t); return t.adminKey; }
   async masterLogout() {}
