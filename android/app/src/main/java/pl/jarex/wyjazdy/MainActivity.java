@@ -16,7 +16,13 @@ public class MainActivity extends BridgeActivity {
         // żeby kwoty i przyciski mieściły się w jednej linii.
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().getSettings().setTextZoom(100);
+                android.webkit.WebSettings ws = getBridge().getWebView().getSettings();
+                ws.setTextZoom(100);
+                // Bez systemowego „przyciemniania” stron (np. Samsung: tryb ciemny dla aplikacji) –
+                // aplikacja ma własny ciemny motyw, a przyciemnianie robiło kolory zbyt ciemne na części telefonów.
+                if (android.os.Build.VERSION.SDK_INT >= 33) ws.setAlgorithmicDarkeningAllowed(false);
+                else if (android.os.Build.VERSION.SDK_INT >= 29) ws.setForceDark(android.webkit.WebSettings.FORCE_DARK_OFF);
+                if (android.os.Build.VERSION.SDK_INT >= 29) getBridge().getWebView().setForceDarkAllowed(false);
             }
         } catch (Exception e) { /* pomiń */ }
     }
