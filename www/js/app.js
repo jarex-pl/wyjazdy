@@ -1202,7 +1202,7 @@ function accListHtml(t, joined, compact) {
   const admins = t.admins || [];
   const tm = (id) => (t.members || []).find((m) => m.id === id);
   const seen = new Set(joined.map((j) => j.uid));
-  const self = seen.has(S.uid) || !(ls.get('me:' + t.id, null) || (S.trip && S.trip.id === t.id)) ? [] : [{ uid: S.uid, member: ls.get('me:' + t.id, '') || '', person: myPerson(t.id), device: ls.get('devName2', '') || 'ten telefon', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
+  const self = seen.has(S.uid) || !(ls.get('me:' + t.id, null) || (S.trip && S.trip.id === t.id)) ? [] : [{ uid: S.uid, member: ls.get('me:' + t.id, '') || '', person: myPerson(t.id), device: ls.get('devNameOwn', '') || ls.get('devName2', '') || 'ten telefon', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
   if (self.length) seen.add(S.uid);
   const list = [...self, ...joined, ...admins.filter((u) => !seen.has(u)).map((u) => ({ uid: u, old: true }))];
   const myDev = ls.get('devName2', '') || '';
@@ -1217,7 +1217,7 @@ function accListHtml(t, joined, compact) {
     const who = nm(j) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
     const grp = j.person && m && m.name !== j.person ? m.name : '';
     const live = me || (!prev && j.seen && Date.now() - j.seen < 86400000);
-    const sub = j.old ? 'nieznany telefon (sprzed aktualizacji)' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, me ? 'ten telefon' : agoTxt(j.seen)].filter(Boolean).join(' · ');
+    const sub = j.old ? 'nieznany telefon (sprzed aktualizacji)' : [j.label ? '„' + j.label + '”' : '', prettyDev(j.device), j.app, me ? 'ten telefon' : agoTxt(j.seen)].filter(Boolean).join(' · ');
     return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head"><span class="acc-dot ${live ? "on" : ""}" title="${live ? 'aktywny w ostatniej dobie' : 'nieaktywny'}"></span>
         <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub)}</span></span>
         ${me ? roleTag(role, role !== 'org' && isMasterOn() ? ' · ADMIN' : '') : ''}</div>
@@ -1237,6 +1237,7 @@ function viewAccess() {
   <main class="page tab-pad">
     ${pageHead('Dostęp')}
     <section class="card me-card">${meId() ? avatar(meId(), 'md') : `<span class="acc-ph">${ico.user}</span>`}<span class="grow"><span class="muted small">Na tym telefonie</span><b>${esc(myPerson(t.id) || (member(meId()) || {}).name || 'nie wybrano osoby')}</b>${myPerson(t.id) && member(meId()) ? `<span class="muted small">${esc(member(meId()).name)}</span>` : ''}</span><button class="btn sm" data-act="who-change">Zmień</button></section>
+    <button class="me-dev" data-act="dev-rename">📱 ${esc(prettyDev(ls.get('devNameOwn', '') || ls.get('devName2', '') || 'ten telefon'))} · ${isNative ? 'aplikacja' : 'strona'}<span>Zmień nazwę telefonu</span></button>
     <div class="sec-title">1. Zaproś uczestników</div>
     ${inviteCard(t)}
     ${admin ? `
@@ -1275,7 +1276,19 @@ function loadJoined(force) {
   store.listJoined(code).then((list) => { S.joined = { code, list, at: Date.now() }; }).catch(() => { S.joined = { code, list: [], at: Date.now(), err: true }; })
     .finally(() => { joinedLoading = false; scheduleRender(); });
 }
+// kody modeli Samsunga → nazwy handlowe (przeglądarka podaje tylko kod, np. SM-S931B)
+const GALAXY = { S931: 'S25', S936: 'S25+', S938: 'S25 Ultra', S937: 'S25 Edge', S731: 'S25 FE', S921: 'S24', S926: 'S24+', S928: 'S24 Ultra', S721: 'S24 FE',
+  S911: 'S23', S916: 'S23+', S918: 'S23 Ultra', S711: 'S23 FE', S901: 'S22', S906: 'S22+', S908: 'S22 Ultra', G991: 'S21', G996: 'S21+', G998: 'S21 Ultra', G990: 'S21 FE',
+  A566: 'A56', A556: 'A55', A546: 'A54', A536: 'A53', A528: 'A52s', A525: 'A52', A526: 'A52 5G', A515: 'A51', A366: 'A36', A356: 'A35', A346: 'A34', A336: 'A33', A326: 'A32', A256: 'A25', A266: 'A26', A245: 'A24', A236: 'A23', A166: 'A16', A165: 'A16', A156: 'A15', A155: 'A15', A146: 'A14', A145: 'A14', A135: 'A13', A137: 'A13',
+  F966: 'Z Fold7', F956: 'Z Fold6', F946: 'Z Fold5', F936: 'Z Fold4', F766: 'Z Flip7', F741: 'Z Flip6', F731: 'Z Flip5', F721: 'Z Flip4', M556: 'M55', M346: 'M34', X710: 'Tab S9', X810: 'Tab S9+', X910: 'Tab S9 Ultra', X510: 'Tab S9 FE' };
+function prettyDev(d) {
+  if (!d) return d;
+  return String(d).replace(/(?:Android |Samsung )?SM-([A-Z]\d{3})[A-Z0-9/]*/g, (m, code) => GALAXY[code] ? 'Galaxy ' + GALAXY[code] : m)
+    .replace(/\(\s*Galaxy ([^)]+)\)/, (m, g, off, str) => (str.indexOf('Galaxy ' + g) < off ? '' : m)).replace(/\s+\(\s*\)/, '').trim();
+}
 async function deviceLabel() {
+  const own = ls.get('devNameOwn', '');
+  if (own) return own;
   let d = ls.get('devName2', null);
   if (d) return d;
   const cap = (x) => x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
@@ -1331,7 +1344,7 @@ function touchJoined() {
   const t = S.trip;
   if (!t || !S.uid || !store.touchJoined) return;
   const me = ls.get('me:' + t.id, null), m = me && member(me), person = myPerson(t.id);
-  const sig = (me || '') + '|' + person + '|' + new Date().toISOString().slice(0, 10) + '|' + (ls.get('devName2', '') || '');
+  const sig = (me || '') + '|' + person + '|' + new Date().toISOString().slice(0, 10) + '|' + (ls.get('devNameOwn', '') || ls.get('devName2', '') || '');
   if ((ls.get('jn:' + t.id, '') === sig && touchedNow.has(t.id)) || touchBusy) return;
   touchedNow.add(t.id); ls.set('jn:' + t.id, '');
   touchBusy = true;
@@ -2408,8 +2421,8 @@ function peopleHtml(ppl) {
   const isOld = (p) => { const k = nameOf(p) + '|' + (p.device || ''); return p.device && newer[k] && newer[k].uid !== p.uid; };
   const dev = (p) => {
     const me = p.uid === S.uid, old = isOld(p);
-    const title = p.label || p.device || 'Nieznane urządzenie';
-    const sub = [p.label ? p.device : '', p.app, me ? 'ten telefon' : agoTxt(p.seen)].filter(Boolean).join(' · ');
+    const title = p.label || prettyDev(p.device) || 'Nieznane urządzenie';
+    const sub = [p.label ? prettyDev(p.device) : '', p.app, me ? 'ten telefon' : agoTxt(p.seen)].filter(Boolean).join(' · ');
     const trips = [...p.trips].sort((a, b) => order.indexOf(a) - order.indexOf(b));
     return `<div class="dev-card ${old ? 'is-old' : ''}">
       <div class="dev-head"><span class="dev-ic">${ico.cam ? '📱' : ''}</span><span class="grow"><b>${esc(title)}</b>${me ? '<i class="acc-tag me">TY</i>' : ''}${old ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub || 'urządzenie sprzed aktualizacji')}</span></span></div>
@@ -2594,6 +2607,15 @@ const actions = {
     toast('Zapisano: ' + (el.dataset.p || (member(id) || {}).name || ''));
   },
   'who-change': () => whoDialog(),
+  'dev-rename': async () => {
+    const cur = ls.get('devNameOwn', '') || prettyDev(ls.get('devName2', '') || '');
+    const v = await ask({ tone: 'info', icon: 'edit', title: 'Nazwa tego telefonu', text: 'Tak zobaczą go organizatorzy w zakładce Dostęp. Przeglądarka nie zna nazwy ustawionej w telefonie, więc tu możesz ją wpisać.', input: { value: cur, placeholder: 'np. S25 Jarka' }, ok: 'Zapisz' });
+    if (v == null) return;
+    const name = String(v).trim().slice(0, 40);
+    ls.set('devNameOwn', name);
+    Object.keys(localStorage).forEach((k) => { if (k.startsWith('jn:')) localStorage.removeItem(k); });
+    touchedNow.clear(); render(); toast(name ? 'Zapisano nazwę telefonu' : 'Przywrócono nazwę automatyczną');
+  },
   'skip-me': () => { S.skipMe = true; render(); },
   filter: (el) => { S.filter = el.dataset.v; render(); },
   'settle-mode': (el) => { S.settleMode = el.dataset.v === 'pln' ? 'pln' : 'split'; render(); },

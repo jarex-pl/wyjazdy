@@ -1304,3 +1304,6 @@ img.ph { will-change: opacity; }
 .payer-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .payer-legend i { width: 10px; height: 3px; border-radius: 3px; opacity: .8; }
 .payer-legend em { font-style: normal; opacity: .7; }
+.acc-head .sub, .dev-head .sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.me-dev { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; margin: -4px 0 6px; padding: 8px 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.04); color: var(--muted); font: inherit; font-size: 13.5px; text-align: left; }
+.me-dev span { color: var(--accent, #60a5fa); font-weight: 700; font-size: 12.5px; }
