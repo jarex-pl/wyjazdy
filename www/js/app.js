@@ -1124,12 +1124,6 @@ function viewSettings() {
     <div class="label">Wygląd widżetów${isNative ? '' : ' (aplikacja Android)'}</div>
     <section class="card"><div class="swatches">${WSTYLES.map(([k, n]) => `<button class="sw ${ws === k ? 'on' : ''}" data-act="wstyle" data-v="${k}"><i class="w-${k}"></i>${n}</button>`).join('')}</div>
       <p class="muted small">Widżety dodasz, przytrzymując palec na ekranie głównym → Widżety → Wyjazdy.</p></section>
-    ${last ? `<div class="label">Bieżący wyjazd</div>
-    <div class="list">
-      <a class="setrow" href="#/t/${esc(last)}/access"><span class="si">${ico.share}</span><span class="grow">Dostęp i uprawnienia<span class="sub">Zaproszenia, organizatorzy, urządzenia</span></span>${ico.chev}</a>
-      <a class="setrow" href="#/t/${esc(last)}/report"><span class="si">${ico.pdf}</span><span class="grow">Eksport do PDF</span>${ico.chev}</a>
-      <a class="setrow" href="#/t/${esc(last)}/edit"><span class="si">${ico.edit}</span><span class="grow">Ustawienia wyjazdu<span class="sub">Nazwa, waluta, kurs, okładka</span></span>${ico.chev}</a>
-    </div>` : ''}
     <div class="label">Dostęp</div>
     <div class="list">
       <button class="setrow" data-act="access-help"><span class="si">${ico.users}</span><span class="grow">Odzyskaj wyjazdy<span class="sub">Po nowej instalacji lub zmianie telefonu</span></span>${ico.chev}</button>
@@ -1174,35 +1168,42 @@ const agoTxt = (ms) => {
   if (dt.toDateString() === now.toDateString()) return 'dziś ' + hhmm(ms);
   return dt.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }) + ' ' + hhmm(ms);
 };
+/** Lista osób/telefonów wyjazdu z rolami – wspólna dla zakładki Dostęp i Administracji. */
+function accListHtml(t, joined, compact) {
+  const admins = t.admins || [];
+  const tm = (id) => (t.members || []).find((m) => m.id === id);
+  const seen = new Set(joined.map((j) => j.uid));
+  const self = seen.has(S.uid) || !(ls.get('me:' + t.id, null) || (S.trip && S.trip.id === t.id)) ? [] : [{ uid: S.uid, member: ls.get('me:' + t.id, '') || '', person: myPerson(t.id), device: ls.get('devName2', '') || 'ten telefon', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
+  if (self.length) seen.add(S.uid);
+  const list = [...self, ...joined, ...admins.filter((u) => !seen.has(u)).map((u) => ({ uid: u, old: true }))];
+  const myDev = ls.get('devName2', '') || '';
+  const nm = (j) => j.person || (tm(j.member) || {}).name || j.name || '';
+  const newest = {};
+  list.forEach((j) => { if (!j.device) return; const k = nm(j) + '|' + j.device; if (!newest[k] || j.uid === S.uid || (newest[k].uid !== S.uid && (j.seen || 0) > (newest[k].seen || 0))) newest[k] = j; });
+  const isPrev = (j) => j.device && newest[nm(j) + '|' + j.device] && newest[nm(j) + '|' + j.device].uid !== j.uid;
+  const inactive = (j) => j.uid !== S.uid && (j.old || isPrev(j) || !j.seen || Date.now() - j.seen > 30 * 86400000);
+  list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || nm(a).localeCompare(nm(b), 'pl') || ((b.seen || 0) - (a.seen || 0)));
+  const row = (j) => {
+    const me = j.uid === S.uid, m = tm(j.member), role = roleOf(t, j.uid), prev = isPrev(j);
+    const who = nm(j) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
+    const grp = j.person && m && m.name !== j.person ? m.name : '';
+    const live = me || (!prev && j.seen && Date.now() - j.seen < 86400000);
+    const sub = j.old ? 'nieznany telefon (sprzed aktualizacji)' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, me ? 'ten telefon' : agoTxt(j.seen)].filter(Boolean).join(' · ');
+    return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head"><span class="live ${live ? 'on' : ''}" title="${live ? 'aktywny w ostatniej dobie' : 'nieaktywny'}"></span>
+        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub)}</span></span>
+        ${me ? roleTag(role, role !== 'org' && isMasterOn() ? ' · ADMIN' : '') : ''}</div>
+        ${me ? '' : `${roleSeg(t.id, j.uid, role)}<button class="acc-del" data-act="acc-remove" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}">Usuń z listy</button>`}</div>`;
+  };
+  const act = list.filter((j) => !inactive(j)), ina = list.filter(inactive);
+  return (act.length ? act.map(row).join('') : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>')
+    + (ina.length ? `<details class="acc-inactive"><summary>Nieaktywne i stare (${ina.length})</summary>${ina.map(row).join('')}</details>` : '');
+}
 function viewAccess() {
   const t = S.trip, admin = isAdmin(), real = isRealAdmin();
   if (admin) { ensureAdminKey(); loadJoined(); }
   const admins = t.admins || [];
   const joined = S.joined && S.joined.code === t.id ? S.joined.list : null;
-  let rows = '';
-  if (admin && joined) {
-    const seen = new Set(joined.map((j) => j.uid));
-    const mine = ls.get('me:' + t.id, null);
-    const self = seen.has(S.uid) ? [] : [{ uid: S.uid, member: mine || '', person: myPerson(t.id), device: ls.get('devName2', '') || 'to urządzenie', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
-    seen.add(S.uid);
-    const list = [...self, ...joined, ...admins.filter((u) => !seen.has(u)).map((u) => ({ uid: u, old: true }))];
-    list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || (admins.includes(b.uid) - admins.includes(a.uid)) || ((b.seen || 0) - (a.seen || 0)));
-    const rowHtml = (j) => {
-      const org = admins.includes(j.uid), me = j.uid === S.uid, m = j.member && member(j.member);
-      const who = j.person || (m ? m.name : j.name) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
-      const grp = j.person && m && m.name !== j.person ? m.name : '';
-      const sub = j.old ? 'nieznane urządzenie – pojawi się po otwarciu wyjazdu w nowej wersji' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, agoTxt(j.seen)].filter(Boolean).join(' · ');
-      const role = roleOf(t, j.uid);
-      const prev = !me && j.device && j.device === (ls.get('devName2', '') || '') && (j.person || '') === myPerson(t.id);
-      return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
-        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA TEGO TELEFONU</i>' : ''}<span class="sub">${esc(sub)}</span></span>
-        ${me ? roleTag(role) : ''}</div>
-        ${me ? '' : `${roleSeg(t.id, j.uid, role)}<button class="acc-del" data-act="acc-remove" data-uid="${esc(j.uid)}">Usuń z listy</button>`}</div>`;
-    };
-    const inactive = (j) => j.uid !== S.uid && (j.old || !j.seen || Date.now() - j.seen > 30 * 86400000);
-    const act = list.filter((j) => !inactive(j)), ina = list.filter(inactive);
-    rows = act.map(rowHtml).join('') + (ina.length ? `<details class="acc-inactive"><summary>Nieaktywne (${ina.length}) – nieużywane ponad 30 dni lub nieznane</summary>${ina.map(rowHtml).join('')}</details>` : '');
-  }
+  const rows = admin && joined ? accListHtml(t, joined) : '';
   return `
   <main class="page tab-pad">
     ${pageHead('Dostęp')}
@@ -2344,8 +2345,9 @@ function loadAllPeople(force) {
   peopleLoading = true;
   Promise.all(S.allTrips.map((t) => store.listJoined(t.id).then((l) => [t, l]).catch(() => [t, []])))
     .then((res) => {
-      const map = {};
+      const map = {}; S.joinedBy = {};
       res.forEach(([t, list]) => {
+        S.joinedBy[t.id] = list;
         const add = (uid, j) => { const p = map[uid] || (map[uid] = { uid, trips: [] }); if (j) { if ((j.seen || 0) >= (p.seen || 0)) Object.assign(p, { person: j.person, name: j.name, device: j.device, app: j.app, label: j.label || p.label, seen: j.seen, member: j.member, mname: ((t.members || []).find((m) => m.id === j.member) || {}).name }); } p.trips.push(t.id); };
         list.forEach((j) => add(j.uid, j));
         (t.admins || []).forEach((u) => { if (!list.find((j) => j.uid === u)) add(u, null); });
@@ -2399,18 +2401,26 @@ function viewAdmin() {
   let body = '';
   if (!S.allTrips) body = '<section class="card"><p class="muted">Wczytywanie…</p></section>';
   else if (tab === 'trips') {
+    loadAllPeople();
     const list = [...S.allTrips].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const mine = new Set(ls.get('history', []).map((x) => x.code));
     const missing = list.filter((t) => !mine.has(t.id)).length;
-    body = `<p class="muted small adm-intro">Wszystkie wyjazdy na serwerze. W każdym masz uprawnienia organizatora.</p>
+    const card = (t) => {
+      const closed = t.status === 'closed';
+      const jl = (S.joinedBy || {})[t.id];
+      const open = S.admOpen && S.admOpen[t.id];
+      return `<section class="card trip-acc ${closed ? 'is-closed' : ''}">
+        <div class="ta-head"><button class="grow ta-title" data-act="adm-toggle" data-code="${esc(t.id)}"><b>${esc(t.title || t.id)}</b>
+          <span class="sub">${closed ? '<i class="acc-tag r-org">ROZLICZONY</i>' : '<i class="acc-tag r-member">W TRAKCIE</i>'} ${esc(t.id)} · organizatorów: ${(t.admins || []).length}${jl ? ' · telefonów: ' + jl.length : ''}</span></button>
+          <span class="ta-acts"><button class="btn sm" data-act="adm-open" data-code="${esc(t.id)}">Otwórz</button>${mine.has(t.id) ? '' : `<button class="btn sm" data-act="adm-add" data-code="${esc(t.id)}">+ Moje</button>`}</span></div>
+        ${open ? `<div class="ta-body">${jl ? accListHtml(t, jl) : '<p class="muted small">Wczytywanie…</p>'}</div>` : `<button class="ta-more" data-act="adm-toggle" data-code="${esc(t.id)}">Pokaż osoby i uprawnienia ▾</button>`}
+      </section>`;
+    };
+    const act = list.filter((t) => t.status !== 'closed'), done = list.filter((t) => t.status === 'closed');
+    body = `<p class="muted small adm-intro">Każdy wyjazd z listą osób i ich rolami. Rozliczone są zwinięte na dole.</p>
     ${missing ? `<button class="btn primary" data-act="adm-addall">Dodaj ${missing === 1 ? 'brakujący wyjazd' : 'brakujące wyjazdy (' + missing + ')'} do „Moje wyjazdy”</button>` : ''}
-    <div class="list adm-list">${list.length ? list.map((t) => `
-      <div class="adm-row">
-        <button class="grow adm-open" data-act="adm-open" data-code="${esc(t.id)}"><b>${esc(t.title || t.id)}</b>
-          <span class="sub">${esc(t.id)} · ${t.status === 'closed' ? 'rozliczony' : 'w trakcie'} · organizatorów: ${(t.admins || []).length}</span>
-          <span class="sub">${(t.members || []).map((m) => esc(m.name || '')).join(', ')}</span></button>
-        ${mine.has(t.id) ? '<i class="acc-tag org">NA LIŚCIE</i>' : `<button class="btn sm" data-act="adm-add" data-code="${esc(t.id)}">Dodaj</button>`}
-      </div>`).join('') : '<p class="muted small" style="padding:12px">Brak wyjazdów.</p>'}</div>`;
+    ${act.length ? act.map(card).join('') : '<p class="muted small">Brak wyjazdów w trakcie.</p>'}
+    ${done.length ? `<details class="acc-inactive trips-done"><summary>Rozliczone (${done.length})</summary>${done.map(card).join('')}</details>` : ''}`;
   } else if (tab === 'people') {
     loadAllPeople();
     body = `<p class="muted small adm-intro">Osoby i ich telefony. Pod każdym telefonem są wyjazdy, które otworzył, i jego rola w każdym z nich.</p>${ROLE_LEGEND}${peopleHtml(S.allPeople)}`;
@@ -2423,7 +2433,7 @@ function viewAdmin() {
   }
   return `<main class="page nav-pad">
     <header class="topbar left"><h1>Administracja</h1></header>
-    <div class="seg" role="group" aria-label="Administracja">${seg('trips', 'Wyjazdy')}${seg('people', 'Osoby')}${seg('account', 'Konto')}</div>
+    <div class="seg" role="group" aria-label="Administracja">${seg('trips', 'Wyjazdy i dostęp')}${seg('people', 'Osoby')}${seg('account', 'Konto')}</div>
     ${body}
   </main>${navbar('admin')}`;
 }
@@ -2746,9 +2756,11 @@ const actions = {
   },
   'adm-pass': () => masterSetPass(false),
   'master-login': () => masterLogin(),
+  'adm-toggle': (el) => { const c = el.dataset.code; S.admOpen = S.admOpen || {}; S.admOpen[c] = !S.admOpen[c]; loadAllPeople(); render(); },
   'adm-tab': (el) => { S.admTab = el.dataset.v; if (S.admTab === 'people') loadAllPeople(true); render(); },
   'acc-remove': async (el) => {
-    const uid = el.dataset.uid, t = S.trip;
+    const uid = el.dataset.uid, code = el.dataset.code || (S.trip && S.trip.id);
+    const t = S.trip && S.trip.id === code ? S.trip : (S.allTrips || []).find((x) => x.id === code);
     if (!t || uid === S.uid) return;
     const org = (t.admins || []).includes(uid);
     if (org && (t.admins || []).length <= 1 && !isMasterOn()) { toast('Wyjazd musi mieć co najmniej jednego organizatora'); return; }
@@ -2757,7 +2769,9 @@ const actions = {
     try {
       if (org) { const res = await store.setRole(t.id, uid, 'member', t); t.admins = res.admins; t.blocked = res.blocked; if (res.key) { S.adminKey = res.key; ls.set('orgKey:' + t.id, res.key); } }
       await store.removeJoined(t.id, uid);
-      if (S.joined && S.joined.list) S.joined.list = S.joined.list.filter((x) => x.uid !== uid);
+      if (S.joined && S.joined.code === t.id && S.joined.list) S.joined.list = S.joined.list.filter((x) => x.uid !== uid);
+      if (S.joinedBy && S.joinedBy[t.id]) S.joinedBy[t.id] = S.joinedBy[t.id].filter((x) => x.uid !== uid);
+      S.allPeopleAt = 0;
       toast('Usunięto z listy'); render();
     } catch (e) { fail(e); }
   },
@@ -2789,6 +2803,7 @@ const actions = {
       const res = await store.setRole(code, uid, r, trip);
       trip.admins = res.admins; trip.blocked = res.blocked;
       if (res.key && S.trip && S.trip.id === code) { S.adminKey = res.key; ls.set('orgKey:' + code, res.key); }
+      const at = (S.allTrips || []).find((x) => x.id === code); if (at && at !== trip) { at.admins = res.admins; at.blocked = res.blocked; }
       toast('Ustawiono: ' + ROLE_TXT[r]); render();
     } catch (e) { fail(e); }
   },
@@ -2811,12 +2826,14 @@ const actions = {
     await store.masterLogout().catch(() => {}); ls.set('masterOn', false); S.allTrips = null; go('#/settings'); toast('Wylogowano administratora');
   },
   'acc-label': async (el) => {
-    const uid = el.dataset.uid, j = ((S.joined && S.joined.list) || []).find((x) => x.uid === uid);
+    const uid = el.dataset.uid, code = el.dataset.code || (S.trip && S.trip.id);
+    const src = (S.joined && S.joined.code === code ? S.joined.list : (S.joinedBy || {})[code]) || [];
+    const j = src.find((x) => x.uid === uid);
     if (!j) return;
     const v = await ask({ tone: 'info', icon: 'info', title: 'Podpisz urządzenie', text: (j.device || 'Urządzenie') + (j.app ? ' · ' + j.app : ''), input: { value: j.label || '', placeholder: 'np. telefon Agi' }, ok: 'Zapisz' });
     if (v === null || v === undefined || v === false) return;
     const label = String(v === true ? '' : v).trim().slice(0, 40);
-    try { await store.setJoinedLabel(S.trip.id, uid, label); j.label = label; render(); } catch (e) { fail(e); }
+    try { await store.setJoinedLabel(code, uid, label); j.label = label; S.allPeopleAt = 0; render(); } catch (e) { fail(e); }
   },
   'acc-grant': async (el) => {
     const uid = el.dataset.uid, j = ((S.joined && S.joined.list) || []).find((x) => x.uid === uid), m = j && j.member && member(j.member);
