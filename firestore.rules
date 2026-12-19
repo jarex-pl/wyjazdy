@@ -81,7 +81,10 @@ service cloud.firestore {
       match /joined/{uid} {
         allow read: if isAdminOf(tripId);
         allow create, update: if signedIn() && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['member', 'name', 'device', 'app', 'seen']);
+          && request.resource.data.keys().hasOnly(['member', 'name', 'device', 'app', 'seen', 'label']);
+        // organizator może podpisać urządzenie (np. „telefon Agi”)
+        allow update: if isAdminOf(tripId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label']);
         allow delete: if signedIn() && (request.auth.uid == uid || isAdminOf(tripId));
       }
 

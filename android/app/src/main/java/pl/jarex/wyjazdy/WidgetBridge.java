@@ -191,10 +191,25 @@ public class WidgetBridge extends Plugin {
 
     /** Poziom kodu natywnego tej instalacji APK. Podbij, gdy zmienia się coś w android/ –
      *  wtedy aktualizacja „bez reinstalacji” poprosi o nowy APK. */
-    static final int NATIVE_LEVEL = 10;
+    static final int NATIVE_LEVEL = 11;
     /** Najstarszy poziom natywny, na którym działa obecny kod ekranów (web.zip).
      *  Starsze APK z tym poziomem dostaną nową wersję ekranów same, bez reinstalacji. */
     static final int WEB_MIN_NATIVE = 4;
+
+    /** Nazwa telefonu z ustawień (np. „Galaxy S23 Jarka”) i model – do rejestru urządzeń wyjazdu. */
+    @PluginMethod
+    public void deviceInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        String name = null;
+        try { name = android.provider.Settings.Global.getString(getContext().getContentResolver(), "device_name"); } catch (Exception e) {}
+        if (name == null || name.trim().isEmpty()) {
+            try { name = android.provider.Settings.Secure.getString(getContext().getContentResolver(), "bluetooth_name"); } catch (Exception e) {}
+        }
+        r.put("name", name == null ? "" : name.trim());
+        r.put("model", android.os.Build.MODEL == null ? "" : android.os.Build.MODEL);
+        r.put("maker", android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER);
+        call.resolve(r);
+    }
 
     @PluginMethod
     public void nativeLevel(PluginCall call) {

@@ -12,6 +12,12 @@ export async function nativeLevel() {
   try { return Number((await Widget.nativeLevel()).level) || 0; } catch (e) { return 0; }
 }
 
+/** Nazwa i model telefonu (APK od poziomu 11), inaczej null. */
+export async function deviceInfo() {
+  if (!Widget) return null;
+  try { return await Widget.deviceInfo(); } catch (e) { return null; }
+}
+
 export function updateWidget(data) {
   if (!Widget) return;
   Widget.update(data).catch(() => {});

@@ -120,6 +120,7 @@ class FirebaseStore {
     const snap = await this.fb.getDocs(this.fb.collection(this.db, 'trips', code, 'joined'));
     return snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
   }
+  setJoinedLabel(code, uid, label) { return this.fb.updateDoc(this.fb.doc(this.db, 'trips', code, 'joined', uid), { label }); }
   grantAdmin(code, uid, trip) { return this.fb.updateDoc(this.tripRef(code), { admins: Array.from(new Set([...(trip.admins || []), uid])) }); }
   async revokeAdmin(code, uid, trip) {
     const { fb } = this;
@@ -233,6 +234,7 @@ class LocalStore {
   async setMasterPass(pass) { localStorage.setItem('demo:masterPass', pass); }
   async touchJoined(code, data) { const j = this._get('joined:' + code, {}); j[this.uid] = { ...(j[this.uid] || {}), ...data, seen: Date.now() }; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async listJoined(code) { return Object.entries(this._get('joined:' + code, {})).map(([uid, v]) => ({ ...v, uid })); }
+  async setJoinedLabel(code, uid, label) { const j = this._get('joined:' + code, {}); if (j[uid]) j[uid].label = label; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async grantAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = Array.from(new Set([...(t.admins || []), uid])); this._set('trip:' + code, t); }
   async revokeAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = (t.admins || []).filter((x) => x !== uid); t.adminKey = newAdminKey(); this._set('trip:' + code, t); return t.adminKey; }
   async masterLogout() {}

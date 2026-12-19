@@ -1,7 +1,7 @@
 import { createStore, newId } from './store.js';
 import { computeBalances, settle, toPLN, round2, totalWeight, memberWeight } from './calc.js';
 import { COUNTRIES, CURRENCIES, DEFAULT_RATES, DEFAULT_CATEGORIES, allCategories, sym, countryName, countryCurrency, iconKey, iconSvg, iconBg, iconColor, setIconMode } from './data.js';
-import { isNative, Updater, nativeLevel, updateWidget, setWidgetPhoto, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
+import { isNative, Updater, nativeLevel, deviceInfo, updateWidget, setWidgetPhoto, consumeWidgetAction, onBackButton, onResume, onPause, exitApp, setBarsTheme, setWidgetLead, removeWidgetTrip, takeWidgetQueue } from './native.js';
 import { APP_BUILD } from './version.js';
 import { firebaseConfig } from './config.js';
 import { artSvg, tripPhoto, findPhoto, creditHtml, fileToCoverData } from './cover.js';
@@ -469,7 +469,7 @@ function viewHome() {
   const tab = (k, label) => `<button class="${f === k ? 'on' : ''}" data-act="home-filter" data-v="${k}" aria-pressed="${f === k}">${label}</button>`;
   return `
   <main class="page home nav-pad">
-    <header class="topbar hhead"><span class="brand">${globeLogo(38)}<b>Wyjazdy</b></span><span class="grow"></span>
+    <header class="topbar hhead"><span class="brand">${globeLogo(38)}<b>Wyjazdy</b>${isMasterOn() ? '<a class="adm-badge" href="#/admin">ADMINISTRATOR</a>' : ''}</span><span class="grow"></span>
       <a class="ibtn" href="#/new" aria-label="Nowy wyjazd">${ico.plus}</a></header>
     ${S.updateReady && S.updateReady.ask ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(S.updateReady.v)}</b><br>Gotowa do instalacji – zajmie sekundę, dane zostaną.</span><button class="btn primary sm" data-act="apply-update">Zainstaluj</button></div>`
       : upd ? `<div class="banner info"><span class="grow"><b>Nowa wersja ${esc(upd)}</b><br>Pobierz i zainstaluj na obecnej – dane zostaną.</span><a class="btn primary sm" href="${APK_URL}" target="_blank" rel="noopener">Pobierz</a></div>`
@@ -1175,16 +1175,16 @@ function viewAccess() {
   if (admin && joined) {
     const seen = new Set(joined.map((j) => j.uid));
     const mine = ls.get('me:' + t.id, null);
-    const self = seen.has(S.uid) ? [] : [{ uid: S.uid, member: mine || '', device: ls.get('devName', '') || 'to urządzenie', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
+    const self = seen.has(S.uid) ? [] : [{ uid: S.uid, member: mine || '', device: ls.get('devName2', '') || 'to urządzenie', app: isNative ? 'aplikacja' : 'strona', seen: Date.now() }];
     seen.add(S.uid);
     const list = [...self, ...joined, ...admins.filter((u) => !seen.has(u)).map((u) => ({ uid: u, old: true }))];
     list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || (admins.includes(b.uid) - admins.includes(a.uid)) || ((b.seen || 0) - (a.seen || 0)));
     rows = list.map((j) => {
       const org = admins.includes(j.uid), me = j.uid === S.uid, m = j.member && member(j.member);
       const who = m ? m.name : j.name || (j.old ? 'Organizator' : 'Nie wybrano osoby');
-      const sub = j.old ? 'nieznane urządzenie – pojawi się po otwarciu wyjazdu w nowej wersji' : [j.device, j.app, agoTxt(j.seen)].filter(Boolean).join(' · ');
+      const sub = j.old ? 'nieznane urządzenie – pojawi się po otwarciu wyjazdu w nowej wersji' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, agoTxt(j.seen)].filter(Boolean).join(' · ');
       return `<div class="acc-row">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
-        <span class="grow"><b>${esc(who)}</b>${me ? '<i class="acc-tag me">TY</i>' : ''}${org ? '<i class="acc-tag org">ORGANIZATOR</i>' : ''}<span class="sub">${esc(sub)}</span></span>
+        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${me ? '<i class="acc-tag me">TY</i>' : ''}${org ? '<i class="acc-tag org">ORGANIZATOR</i>' : ''}<span class="sub">${esc(sub)}</span></span>
         ${me ? '' : org ? `<button class="btn sm" data-act="acc-revoke" data-uid="${esc(j.uid)}">Odbierz</button>` : `<button class="btn sm primary" data-act="acc-grant" data-uid="${esc(j.uid)}">Nadaj</button>`}</div>`;
     }).join('');
   }
@@ -1198,7 +1198,8 @@ function viewAccess() {
     <section class="card acc-list">
       ${isMasterOn() && !real ? `<div class="banner info sos-banner">🛡 Jesteś administratorem aplikacji – masz uprawnienia organizatora w każdym wyjeździe.<button class="btn primary sm" data-act="sos-permanent">Dodaj mnie do organizatorów tego wyjazdu</button></div>` : ''}
       ${joined ? (rows || '<p class="muted small">Nikt jeszcze nie dołączył.</p>') : '<p class="muted small">Wczytywanie…</p>'}
-      <p class="muted small" style="margin:10px 0 0"><b>Nadaj</b> – osoba zostaje organizatorem (ustawienia, osoby, rozliczenie, usuwanie). <b>Odbierz</b> – traci uprawnienia, a kod organizatora zmienia się na nowy. Urządzenie pojawia się na liście, gdy uczestnik otworzy wyjazd.</p>
+      ${S.joined && S.joined.code === t.id && S.joined.err ? '<p class="banner warn small">Nie udało się wczytać listy urządzeń. Administrator musi opublikować aktualne reguły w Firebase.</p>' : ''}
+      <p class="muted small" style="margin:10px 0 0"><b>Nadaj</b> – osoba zostaje organizatorem (ustawienia, osoby, rozliczenie, usuwanie). <b>Odbierz</b> – traci uprawnienia, a kod organizatora zmienia się na nowy. Urządzenie pojawia się na liście, gdy uczestnik otworzy wyjazd. Stuknij nazwę, żeby ją podpisać (np. „telefon Agi”).</p>
     </section>
     <div class="sec-title">3. Kod organizatora</div>
     <section class="card org-card">
@@ -1224,31 +1225,43 @@ function loadJoined(force) {
   if (!code || joinedLoading) return;
   if (!force && S.joined && S.joined.code === code && Date.now() - S.joined.at < 30000) return;
   joinedLoading = true;
-  store.listJoined(code).then((list) => { S.joined = { code, list, at: Date.now() }; }).catch(() => { S.joined = { code, list: [], at: Date.now() }; })
+  store.listJoined(code).then((list) => { S.joined = { code, list, at: Date.now() }; }).catch(() => { S.joined = { code, list: [], at: Date.now(), err: true }; })
     .finally(() => { joinedLoading = false; scheduleRender(); });
 }
 async function deviceLabel() {
-  let d = ls.get('devName', null);
+  let d = ls.get('devName2', null);
   if (d) return d;
-  let model = '';
-  try { const h = await navigator.userAgentData?.getHighEntropyValues?.(['model']); model = (h && h.model) || ''; } catch (e) {}
+  const cap = (x) => x ? x.charAt(0).toUpperCase() + x.slice(1) : '';
   const ua = navigator.userAgent;
-  if (!model) { const m = ua.match(/Android [\d.]+; ([^;)]+)\)/); if (m && m[1].trim() !== 'K') model = m[1].trim(); }
   const os = /iPhone|iPad/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'Komputer';
-  d = model ? os + ' ' + model : os;
-  ls.set('devName', d);
+  const di = await deviceInfo();
+  if (di && (di.name || di.model)) {
+    const model = [cap(di.maker), di.model].filter(Boolean).join(' ');
+    d = di.name && di.name !== di.model ? di.name + (model ? ' (' + model + ')' : '') : model;
+  } else {
+    let model = '';
+    try { const h = await navigator.userAgentData?.getHighEntropyValues?.(['model']); model = (h && h.model) || ''; } catch (e) {}
+    if (!model) { const m = ua.match(/Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?[;)]/); if (m && m[1].trim() !== 'K') model = m[1].trim(); }
+    d = model ? os + ' ' + model : os;
+  }
+  ls.set('devName2', d);
   return d;
 }
 // rejestr: każde urządzenie zapisuje się w wyjeździe (kto, na czym, kiedy ostatnio) – raz dziennie albo po zmianie osoby
+let touchBusy = false;
 function touchJoined() {
   const t = S.trip;
   if (!t || !S.uid || !store.touchJoined) return;
   const me = ls.get('me:' + t.id, null), m = me && member(me);
-  const sig = (me || '') + '|' + new Date().toISOString().slice(0, 10);
-  if (ls.get('jn:' + t.id, '') === sig) return;
-  ls.set('jn:' + t.id, sig);
-  deviceLabel().then((device) => store.touchJoined(t.id, { member: me || '', name: m ? m.name : '', device, app: isNative ? 'aplikacja' : 'strona' }))
-    .catch(() => ls.set('jn:' + t.id, ''));
+  const sig = (me || '') + '|' + new Date().toISOString().slice(0, 10) + '|' + (ls.get('devName2', '') || '');
+  if (ls.get('jn:' + t.id, '') === sig || touchBusy) return;
+  touchBusy = true;
+  deviceLabel().then((device) => {
+    const sig2 = (me || '') + '|' + new Date().toISOString().slice(0, 10) + '|' + device;
+    if (ls.get('jn:' + t.id, '') === sig2) return;
+    ls.set('jn:' + t.id, sig2);
+    return store.touchJoined(t.id, { member: me || '', name: m ? m.name : '', device, app: isNative ? 'aplikacja' : 'strona' }).catch(() => ls.set('jn:' + t.id, ''));
+  }).finally(() => { touchBusy = false; });
 }
 const hhmm = (ms) => new Date(ms).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
 function viewPeople() {
@@ -2622,6 +2635,14 @@ const actions = {
   'adm-logout': async () => {
     if (!await ask({ tone: 'warn', icon: 'warn', title: 'Wylogować administratora?', text: 'To urządzenie straci podgląd wszystkich wyjazdów. Wyjazdy z Twojej listy zostają.', ok: 'Wyloguj' })) return;
     await store.masterLogout().catch(() => {}); ls.set('masterOn', false); S.allTrips = null; go('#/settings'); toast('Wylogowano administratora');
+  },
+  'acc-label': async (el) => {
+    const uid = el.dataset.uid, j = ((S.joined && S.joined.list) || []).find((x) => x.uid === uid);
+    if (!j) return;
+    const v = await ask({ tone: 'info', icon: 'info', title: 'Podpisz urządzenie', text: (j.device || 'Urządzenie') + (j.app ? ' · ' + j.app : ''), input: { value: j.label || '', placeholder: 'np. telefon Agi' }, ok: 'Zapisz' });
+    if (v === null || v === undefined || v === false) return;
+    const label = String(v === true ? '' : v).trim().slice(0, 40);
+    try { await store.setJoinedLabel(S.trip.id, uid, label); j.label = label; render(); } catch (e) { fail(e); }
   },
   'acc-grant': async (el) => {
     const uid = el.dataset.uid, j = ((S.joined && S.joined.list) || []).find((x) => x.uid === uid), m = j && j.member && member(j.member);
