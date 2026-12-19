@@ -14,12 +14,17 @@ service cloud.firestore {
         isMaster()
       );
     }
-    // Administrator aplikacji – urządzenie, które podało numer z config/master.
-    // Zmiana numeru w config/master wylogowuje wszystkich administratorów.
+    // Administrator aplikacji – urządzenie zalogowane loginem i hasłem (skrót SHA-256 w config/master.pass).
+    // Dopóki hasło nie jest ustawione, działa startowe admin/admin – aplikacja wymusza jego zmianę.
+    // Zmiana hasła wylogowuje pozostałe urządzenia administratora.
+    function cfg() { return get(/databases/$(database)/documents/config/master).data; }
+    function passOk(h) {
+      return h is string && (('pass' in cfg()) ? h == cfg().pass
+        : h == '80384203cd78534bedf30b7fe901ab9e03f21d79dba34afd12db28dfba950e69');
+    }
     function isMaster() {
       let p = /databases/$(database)/documents/masterClaims/$(request.auth.uid);
-      return signedIn() && exists(p)
-        && get(p).data.tel == get(/databases/$(database)/documents/config/master).data.tel;
+      return signedIn() && exists(p) && passOk(get(p).data.pass);
     }
     function validExpense() {
       let d = request.resource.data;
@@ -30,16 +35,19 @@ service cloud.firestore {
         && d.desc is string && d.desc.size() <= 200;
     }
 
-    // Ustawienia awaryjne – tylko w konsoli Firebase, aplikacja nie może ich odczytać.
+    // Ustawienia administratora – aplikacja nie może ich odczytać.
     match /config/{docId} {
-      allow read, write: if false;
+      allow read, create, delete: if false;
+      // administrator może tylko zmienić hasło
+      allow update: if docId == 'master' && isMaster()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pass']);
     }
 
     match /masterClaims/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.at == request.time
-        && request.resource.data.tel == get(/databases/$(database)/documents/config/master).data.tel;
+        && passOk(request.resource.data.pass);
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 

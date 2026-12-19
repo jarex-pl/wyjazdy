@@ -132,10 +132,15 @@ class FirebaseStore {
   async masterLogout() { await this.fb.deleteDoc(this.fb.doc(this.db, 'masterClaims', this.uid)); }
 
   // Administrator aplikacji (numer z config/master): organizator każdego wyjazdu + lista wszystkich wyjazdów.
-  async masterClaim(tel) {
+  async masterClaim(pass) {
     const { fb } = this;
-    try { await fb.setDoc(fb.doc(this.db, 'masterClaims', this.uid), { tel, at: fb.serverTimestamp() }); return true; }
+    try { await fb.setDoc(fb.doc(this.db, 'masterClaims', this.uid), { pass, at: fb.serverTimestamp() }); return true; }
     catch (e) { return false; }
+  }
+  async setMasterPass(pass) {
+    const { fb } = this;
+    await fb.updateDoc(fb.doc(this.db, 'config', 'master'), { pass });
+    await fb.setDoc(fb.doc(this.db, 'masterClaims', this.uid), { pass, at: fb.serverTimestamp() });
   }
   async listAllTrips() {
     const snap = await this.fb.getDocs(this.fb.collection(this.db, 'trips'));
@@ -224,7 +229,8 @@ class LocalStore {
     this._set('trip:' + code, { ...t, admins: Array.from(new Set([...(t.admins || []), this.uid])) });
     return true;
   }
-  async masterClaim(tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
+  async masterClaim(pass) { return pass === (localStorage.getItem('demo:masterPass') || '80384203cd78534bedf30b7fe901ab9e03f21d79dba34afd12db28dfba950e69'); }
+  async setMasterPass(pass) { localStorage.setItem('demo:masterPass', pass); }
   async touchJoined(code, data) { const j = this._get('joined:' + code, {}); j[this.uid] = { ...(j[this.uid] || {}), ...data, seen: Date.now() }; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
   async listJoined(code) { return Object.entries(this._get('joined:' + code, {})).map(([uid, v]) => ({ ...v, uid })); }
   async grantAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = Array.from(new Set([...(t.admins || []), uid])); this._set('trip:' + code, t); }

@@ -535,6 +535,7 @@ function viewWelcome() {
       <a class="btn primary big" href="#/new">Rozpocznij nowy wyjazd</a>
       <button class="btn outline big" data-act="join-open">Mam kod wyjazdu</button>
       <button class="btn ghost small-link" data-act="access-help">Nowa instalacja? Odzyskaj swoje wyjazdy</button>
+      <button class="btn ghost small-link" data-act="master-login">🛡 Zaloguj jako administrator</button>
     </div>
   </main>`;
 }
@@ -1126,7 +1127,7 @@ function viewSettings() {
     <div class="list">
       <button class="setrow" data-act="access-help"><span class="si">${ico.users}</span><span class="grow">Odzyskaj wyjazdy<span class="sub">Po nowej instalacji lub zmianie telefonu</span></span>${ico.chev}</button>
       ${isMasterOn() ? `<a class="setrow" href="#/admin"><span class="si">${ico.key}</span><span class="grow">Wszystkie wyjazdy<span class="sub">Administrator aplikacji</span></span>${ico.chev}</a>`
-      : `<button class="setrow" data-act="master-login"><span class="si">${ico.key}</span><span class="grow">Administrator aplikacji<span class="sub">Logowanie właściciela aplikacji</span></span>${ico.chev}</button>`}
+      : `<button class="setrow" data-act="master-login"><span class="si">${ico.key}</span><span class="grow">Zaloguj jako administrator<span class="sub">Login i hasło właściciela aplikacji</span></span>${ico.chev}</button>`}
     </div>
     <div class="label">Aplikacja</div>
     <div class="list">
@@ -2250,10 +2251,32 @@ async function appRecovery() {
 function histEntry(t) {
   return { code: t.id, title: t.title, country: t.country, status: t.status || 'open', cover: (t.cover || {}).type === 'photo' ? { type: 'photo' } : (t.cover || {}), currency: t.currency || 'EUR', people: totalWeight(t), label: peopleLabel(t) };
 }
+async function sha256hex(t) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+const credHash = (login, pass) => sha256hex('wyjazdy:' + login.trim().toLowerCase() + ':' + pass);
 async function masterLogin() {
   await ask({ tone: 'info', icon: 'info', title: 'Administrator aplikacji', cancel: 'Anuluj', noOk: true,
     html: `<p class="muted small" style="margin:0 0 10px">Administrator widzi wszystkie wyjazdy i ma w nich uprawnienia organizatora. To urządzenie zostanie zapamiętane.</p>
-      <div class="row sos-row"><input id="sos-tel" class="input" type="tel" inputmode="numeric" placeholder="Tel." autocomplete="off"><button class="btn primary" style="flex:none" data-act="sos-claim">Zaloguj</button></div>` });
+      <div class="stack" style="gap:8px">
+        <input id="adm-login" class="input" placeholder="Login" autocomplete="username" autocapitalize="none">
+        <input id="adm-pass" class="input" type="password" placeholder="Hasło" autocomplete="current-password" data-enter="adm-login-go">
+        <button class="btn primary" data-act="adm-login-go">Zaloguj</button>
+      </div>` });
+}
+let passSaved = false;
+async function masterSetPass(forced) {
+  passSaved = false;
+  await ask({ tone: forced ? 'warn' : 'info', icon: forced ? 'warn' : 'info', title: forced ? 'Ustaw własne hasło' : 'Zmień login i hasło', cancel: forced ? 'Wyloguj' : 'Anuluj', noOk: true,
+    html: `<p class="muted small" style="margin:0 0 10px">${forced ? 'Logujesz się hasłem startowym. Ustaw własne – bez tego nie można korzystać z panelu.' : 'Po zmianie inne urządzenia administratora zostaną wylogowane.'}</p>
+      <div class="stack" style="gap:8px">
+        <input id="np-login" class="input" placeholder="Login" value="admin" autocomplete="username" autocapitalize="none">
+        <input id="np-pass" class="input" type="password" placeholder="Nowe hasło (min. 6 znaków)" autocomplete="new-password">
+        <input id="np-pass2" class="input" type="password" placeholder="Powtórz hasło" autocomplete="new-password">
+        <button class="btn primary" data-act="adm-pass-save">Zapisz</button>
+      </div>` });
+  if (forced && !passSaved) { await store.masterLogout().catch(() => {}); ls.set('masterOn', false); S.allTrips = null; render(); toast('Wylogowano – ustaw hasło przy następnym logowaniu'); }
 }
 let allLoading = false;
 function loadAllTrips(force) {
@@ -2281,6 +2304,7 @@ function viewAdmin() {
           <span class="sub">${(t.members || []).map((m) => esc(m.name || '')).join(', ')}</span></button>
         ${mine.has(t.id) ? '<i class="acc-tag org">NA LIŚCIE</i>' : `<button class="btn sm" data-act="adm-add" data-code="${esc(t.id)}">Dodaj</button>`}
       </div>`).join('') : '<p class="muted small" style="padding:12px">Brak wyjazdów.</p>'}</div>`}
+    <button class="btn" data-act="adm-pass">🔑 Zmień login i hasło</button>
     <button class="btn ghost" data-act="adm-logout">Wyloguj administratora na tym urządzeniu</button>
   </main>`;
 }
@@ -2562,22 +2586,35 @@ const actions = {
   'access-help': () => appRecovery(),
   'org-request': () => orgRequest(),
   'rec-join': () => { const v = $('#rec-code')?.value; if (!v || !v.trim()) { toast('Wpisz kod albo wklej link'); return; } $('#dlg-root .dlg-cancel')?.click(); joinCode(v); },
-  'sos-claim': async () => {
-    const el = $('#sos-tel');
-    if (!el) return;
+  'adm-login-go': async () => {
+    const l = $('#adm-login'), pw = $('#adm-pass');
+    if (!l || !pw) return;
     if ((Number(ls.get('sosLock', 0)) || 0) > Date.now()) { toast('Za dużo prób – spróbuj za kilka minut'); return; }
-    const tel = el.value.replace(/\D/g, '').slice(-9);
-    if (tel.length !== 9) { toast('Wpisz 9 cyfr'); return; }
-    const ok = await store.masterClaim(tel).catch(() => false);
+    if (!l.value.trim() || !pw.value) { toast('Wpisz login i hasło'); return; }
+    const isDefault = l.value.trim().toLowerCase() === 'admin' && pw.value === 'admin';
+    const ok = await store.masterClaim(await credHash(l.value, pw.value)).catch(() => false);
     if (!ok) {
       const n = (Number(ls.get('sosFail', 0)) || 0) + 1;
-      ls.set('sosFail', n); if (n >= 3) { ls.set('sosLock', Date.now() + 10 * 60000); ls.set('sosFail', 0); }
-      el.value = ''; toast('Nieprawidłowy numer'); return;
+      ls.set('sosFail', n); if (n >= 5) { ls.set('sosLock', Date.now() + 10 * 60000); ls.set('sosFail', 0); }
+      pw.value = ''; toast('Nieprawidłowy login lub hasło'); return;
     }
     ls.set('sosFail', 0); ls.set('masterOn', true);
     $('#dlg-root .dlg-cancel')?.click();
+    if (isDefault) { await new Promise((r) => setTimeout(r, 250)); await masterSetPass(true); if (!isMasterOn()) return; }
     toast('Zalogowano jako administrator 🛡'); go('#/admin');
   },
+  'adm-pass-save': async () => {
+    const l = $('#np-login').value.trim(), a = $('#np-pass').value, b = $('#np-pass2').value;
+    if (!l) { toast('Wpisz login'); return; }
+    if (a.length < 6) { toast('Hasło musi mieć min. 6 znaków'); return; }
+    if (a !== b) { toast('Hasła nie są takie same'); return; }
+    if (l.toLowerCase() === 'admin' && a === 'admin') { toast('Wybierz inne hasło'); return; }
+    try { await store.setMasterPass(await credHash(l, a)); } catch (e) { fail(e); return; }
+    passSaved = true;
+    $('#dlg-root .dlg-cancel')?.click();
+    toast('Zapisano nowy login i hasło 🔑', 3000);
+  },
+  'adm-pass': () => masterSetPass(false),
   'master-login': () => masterLogin(),
   'adm-open': (el) => go('#/t/' + el.dataset.code),
   'adm-add': (el) => { const t = (S.allTrips || []).find((x) => x.id === el.dataset.code); if (!t) return; const h = ls.get('history', []); if (!h.find((x) => x.code === t.id)) { h.push(histEntry(t)); ls.set('history', h); } render(); toast('Dodano do mojej listy'); },
