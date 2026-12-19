@@ -1211,7 +1211,7 @@ function accListHtml(t, joined, compact) {
   list.forEach((j) => { if (!j.device) return; const k = nm(j) + '|' + j.device; if (!newest[k] || j.uid === S.uid || (newest[k].uid !== S.uid && (j.seen || 0) > (newest[k].seen || 0))) newest[k] = j; });
   const isPrev = (j) => j.device && newest[nm(j) + '|' + j.device] && newest[nm(j) + '|' + j.device].uid !== j.uid;
   const inactive = (j) => j.uid !== S.uid && (j.old || isPrev(j) || !j.seen || Date.now() - j.seen > 30 * 86400000);
-  list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || nm(a).localeCompare(nm(b), 'pl') || ((b.seen || 0) - (a.seen || 0)));
+  list.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || ((b.seen || 0) - (a.seen || 0)) || nm(a).localeCompare(nm(b), 'pl'));
   const row = (j) => {
     const me = j.uid === S.uid, m = tm(j.member), role = roleOf(t, j.uid), prev = isPrev(j);
     const who = nm(j) || (j.old ? 'Organizator' : 'Nie wybrano osoby');
@@ -1219,8 +1219,7 @@ function accListHtml(t, joined, compact) {
     const live = me || (!prev && j.seen && Date.now() - j.seen < 86400000);
     const sub = j.old ? 'nieznany telefon (sprzed aktualizacji)' : [j.label ? '„' + j.label + '”' : '', prettyDev(j.device), j.app, me ? 'ten telefon' : agoTxt(j.seen)].filter(Boolean).join(' · ');
     return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head"><span class="acc-dot ${live ? "on" : ""}" title="${live ? 'aktywny w ostatniej dobie' : 'nieaktywny'}"></span>
-        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub)}</span></span>
-        ${me ? roleTag(role, role !== 'org' && isMasterOn() ? ' · ADMIN' : '') : ''}</div>
+        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' + roleTag(role, role !== 'org' && isMasterOn() ? ' · ADMIN' : '') : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub)}</span></span></div>
         ${me ? '' : `${roleSeg(t.id, j.uid, role)}<button class="acc-del" data-act="acc-remove" data-code="${esc(t.id)}" data-uid="${esc(j.uid)}">Usuń z listy</button>`}</div>`;
   };
   const act = list.filter((j) => !inactive(j)), ina = list.filter(inactive);
