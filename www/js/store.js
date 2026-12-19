@@ -114,7 +114,24 @@ class FirebaseStore {
     return true;
   }
 
-  // Tryb awaryjny dla całej aplikacji (1 godz.): organizator każdego wyjazdu + lista wszystkich wyjazdów.
+  // Rejestr urządzeń podłączonych do wyjazdu i nadawanie/odbieranie uprawnień organizatora.
+  touchJoined(code, data) { return this.fb.setDoc(this.fb.doc(this.db, 'trips', code, 'joined', this.uid), { ...data, seen: Date.now() }, { merge: true }); }
+  async listJoined(code) {
+    const snap = await this.fb.getDocs(this.fb.collection(this.db, 'trips', code, 'joined'));
+    return snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
+  }
+  grantAdmin(code, uid, trip) { return this.fb.updateDoc(this.tripRef(code), { admins: Array.from(new Set([...(trip.admins || []), uid])) }); }
+  async revokeAdmin(code, uid, trip) {
+    const { fb } = this;
+    await fb.updateDoc(this.tripRef(code), { admins: (trip.admins || []).filter((x) => x !== uid) });
+    try { await fb.deleteDoc(fb.doc(this.db, 'trips', code, 'adminClaims', uid)); } catch (e) {}
+    const key = newAdminKey();
+    await fb.setDoc(fb.doc(this.db, 'trips', code, 'private', 'admin'), { key });
+    return key;
+  }
+  async masterLogout() { await this.fb.deleteDoc(this.fb.doc(this.db, 'masterClaims', this.uid)); }
+
+  // Administrator aplikacji (numer z config/master): organizator każdego wyjazdu + lista wszystkich wyjazdów.
   async masterClaim(tel) {
     const { fb } = this;
     try { await fb.setDoc(fb.doc(this.db, 'masterClaims', this.uid), { tel, at: fb.serverTimestamp() }); return true; }
@@ -135,6 +152,9 @@ class FirebaseStore {
     await batch.commit();
     // zdjęcia paragonów z osobnej kolekcji (jeśli kiedyś tam trafiły)
     try { const rs = await fb.getDocs(fb.collection(this.db, 'trips', code, 'receipts')); for (const d of rs.docs) await fb.deleteDoc(d.ref); } catch (e) {}
+    for (const sub of ['joined', 'adminClaims']) {
+      try { const rs = await fb.getDocs(fb.collection(this.db, 'trips', code, sub)); for (const d of rs.docs) await fb.deleteDoc(d.ref); } catch (e) {}
+    }
     try { await fb.deleteDoc(fb.doc(this.db, 'trips', code, 'private', 'admin')); } catch (e) {}
     await fb.deleteDoc(this.tripRef(code));
   }
@@ -205,6 +225,11 @@ class LocalStore {
     return true;
   }
   async masterClaim(tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
+  async touchJoined(code, data) { const j = this._get('joined:' + code, {}); j[this.uid] = { ...(j[this.uid] || {}), ...data, seen: Date.now() }; localStorage.setItem('demo:joined:' + code, JSON.stringify(j)); }
+  async listJoined(code) { return Object.entries(this._get('joined:' + code, {})).map(([uid, v]) => ({ ...v, uid })); }
+  async grantAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = Array.from(new Set([...(t.admins || []), uid])); this._set('trip:' + code, t); }
+  async revokeAdmin(code, uid) { const t = this._get('trip:' + code, null); t.admins = (t.admins || []).filter((x) => x !== uid); t.adminKey = newAdminKey(); this._set('trip:' + code, t); return t.adminKey; }
+  async masterLogout() {}
   async listAllTrips() { return Object.keys(localStorage).filter((k) => k.startsWith('demo:trip:')).map((k) => ({ ...JSON.parse(localStorage.getItem(k)), id: k.slice(10) })); }
   async deleteTrip(code) {
     localStorage.removeItem('demo:trip:' + code);

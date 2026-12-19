@@ -14,10 +14,12 @@ service cloud.firestore {
         isMaster()
       );
     }
-    // Tryb awaryjny dla całej aplikacji (1 godz.) – po wpisaniu numeru z config/master.
+    // Administrator aplikacji – urządzenie, które podało numer z config/master.
+    // Zmiana numeru w config/master wylogowuje wszystkich administratorów.
     function isMaster() {
       let p = /databases/$(database)/documents/masterClaims/$(request.auth.uid);
-      return signedIn() && exists(p) && get(p).data.at + duration.value(1, 'h') > request.time;
+      return signedIn() && exists(p)
+        && get(p).data.tel == get(/databases/$(database)/documents/config/master).data.tel;
     }
     function validExpense() {
       let d = request.resource.data;
@@ -38,10 +40,11 @@ service cloud.firestore {
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.at == request.time
         && request.resource.data.tel == get(/databases/$(database)/documents/config/master).data.tel;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     match /trips/{tripId} {
-      // Wyjazd odczyta tylko ktoś, kto zna kod. Listę wszystkich widzi tylko tryb awaryjny.
+      // Wyjazd odczyta tylko ktoś, kto zna kod. Listę wszystkich widzi tylko administrator aplikacji.
       allow get: if signedIn();
       allow list: if isMaster();
       allow create: if signedIn() && request.resource.data.admins == [request.auth.uid];
@@ -66,8 +69,17 @@ service cloud.firestore {
         allow read, write: if isAdminOf(tripId);
       }
 
+      // Rejestr urządzeń: każdy zapisuje tylko siebie, listę widzi organizator.
+      match /joined/{uid} {
+        allow read: if isAdminOf(tripId);
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['member', 'name', 'device', 'app', 'seen']);
+        allow delete: if signedIn() && (request.auth.uid == uid || isAdminOf(tripId));
+      }
+
       match /adminClaims/{uid} {
-        allow read: if signedIn() && request.auth.uid == uid;
+        allow read: if signedIn() && (request.auth.uid == uid || isAdminOf(tripId));
+        allow delete: if isAdminOf(tripId);
         allow create: if signedIn() && request.auth.uid == uid
           && request.resource.data.key == get(/databases/$(database)/documents/trips/$(tripId)/private/admin).data.key;
       }
