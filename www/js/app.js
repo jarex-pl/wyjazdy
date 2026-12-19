@@ -198,6 +198,7 @@ function rememberTrip(t) {
     entry.reopened = isReopened(t, exps);
     const d = exps.map((e) => e.date).filter(Boolean).sort();
     entry.from = d[0] || null; entry.to = d[d.length - 1] || null;
+    entry.count = exps.filter((e) => (e.type || 'shared') !== 'transfer').length;
   }
   const rest = h.filter((x) => x.code !== t.id);
   const isFirst = h[0] && h[0].code === t.id;
@@ -425,12 +426,29 @@ function subTop(title, extra = '') {
 function homeDates(h) { return h.from ? fmtDay(h.from) + (h.to && h.to !== h.from ? ' – ' + fmtDate(h.to) : '') : ''; }
 function homePeople(h) { return h.label || (h.people ? h.people + ' os.' : ''); }
 const isDone = (h) => h.status === 'closed' || !!h.settled;
+/** Etap wyjazdu: W planie (brak wydatków) → W trakcie (wydatki z ostatnich 2 dni) → Do rozliczenia (2 dni bez nowych wydatków, ktoś jeszcze musi oddać) → Rozliczony / Zakończony. */
+const STAGE_DAYS = 2;
+function stageOf(h) {
+  if (h.status === 'closed') return 'closed';
+  if (h.settled) return 'settled';
+  if (h.reopened) return 'reopened';
+  const has = h.count != null ? h.count > 0 : (h.total || 0) > 0 || h.count === undefined;
+  if (!has) return 'plan';
+  if (h.to && Date.now() - new Date(h.to + 'T23:59:59').getTime() > STAGE_DAYS * 86400000) return 'settle';
+  return 'trip';
+}
+const STAGE_TXT = { plan: 'W planie', trip: 'W trakcie', settle: 'Do rozliczenia', reopened: 'Nierozliczony', settled: 'Rozliczony', closed: 'Zakończony' };
 function statusPill(h) {
   const ok = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 14, 3);
-  return h.status === 'closed' ? `<span class="pill ok">${ok} Zakończony</span>`
-    : h.settled ? `<span class="pill ok">${ok} Rozliczony</span>`
-    : h.reopened ? '<span class="pill warn">Nierozliczony</span>'
-    : (h.my != null && Math.abs(h.my) > 0.009) ? '<span class="pill blue">Do rozliczenia</span>' : '<span class="pill blue">W trakcie</span>';
+  const st = stageOf(h);
+  return st === 'closed' || st === 'settled' ? `<span class="pill ok">${ok} ${STAGE_TXT[st]}</span>`
+    : st === 'settle' || st === 'reopened' ? `<span class="pill warn">${STAGE_TXT[st]}</span>`
+    : st === 'plan' ? `<span class="pill plan">${STAGE_TXT[st]}</span>` : `<span class="pill blue">${STAGE_TXT[st]}</span>`;
+}
+function curStage() {
+  const t = S.trip; if (!t) return 'trip';
+  const ex = S.expenses || [], d = ex.map((e) => e.date).filter(Boolean).sort();
+  return stageOf({ status: t.status, settled: settledNow(), reopened: reopenedNow(), count: ex.filter((e) => (e.type || 'shared') !== 'transfer').length, to: d[d.length - 1] || null });
 }
 function tripCard(h, i) {
   const meta = [homeDates(h), homePeople(h)].filter(Boolean);
@@ -494,13 +512,13 @@ function viewHome() {
       <a class="btn primary big" href="#/t/${esc(cur.code)}">${isDone(cur) ? 'Otwórz wyjazd' : `${ico.plus} Dodaj wydatek`}</a>
     </section>
     <div class="sec-title">Moje wyjazdy <span class="muted small">${hist.length}</span></div>
-    <div class="seg" role="group" aria-label="Filtr wyjazdów">${tab('all', 'Wszystkie')}${tab('open', 'W trakcie')}${tab('closed', 'Rozliczone')}</div>
+    <div class="seg" role="group" aria-label="Filtr wyjazdów">${tab('all', 'Wszystkie')}${tab('open', 'Aktywne')}${tab('closed', 'Rozliczone')}</div>
     <div class="tcards">${list.length ? list.map(tripCard).join('') : '<div class="empty">Brak wyjazdów w tej grupie.</div>'}</div>
     <p class="hint">„⋯” na zdjęciu: wiodący wyjazd albo usuwanie</p>
     <a class="btn outline" href="#/new">${ico.plus} Nowy wyjazd</a>
     <section class="card">
       <label class="field-label" for="join-code" style="margin:0">Dołącz do wyjazdu znajomego</label>
-      <div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX lub wklej link" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
+      <div class="row"><input id="join-code" class="input code" placeholder="Kod lub link" autocomplete="off" autocapitalize="characters" enterkeyhint="go">
         <button class="btn primary" style="flex:none" data-act="join">Dołącz</button></div>
     </section>
   </main>${navbar('home')}`;
@@ -531,7 +549,7 @@ function viewWelcome() {
       <p>Wspólne wyjazdy,<br>proste rozliczenia</p>
       <div style="flex:1"></div>
       ${store.mode === 'demo' ? `<div class="banner warn">Tryb demo – dane tylko na tym urządzeniu.</div>` : ''}
-      ${S.joinOpen ? `<div class="row"><input id="join-code" class="input code" placeholder="WYJ-XXXXXX lub wklej link" autocomplete="off" autocapitalize="characters" enterkeyhint="go"><button class="btn primary" style="flex:none" data-act="join">OK</button></div>` : ''}
+      ${S.joinOpen ? `<div class="row"><input id="join-code" class="input code" placeholder="Kod lub link" autocomplete="off" autocapitalize="characters" enterkeyhint="go"><button class="btn primary" style="flex:none" data-act="join">OK</button></div>` : ''}
       <a class="btn primary big" href="#/new">Rozpocznij nowy wyjazd</a>
       <button class="btn outline big" data-act="join-open">Mam kod wyjazdu</button>
       <button class="btn ghost small-link" data-act="access-help">Nowa instalacja? Odzyskaj swoje wyjazdy</button>
@@ -1295,10 +1313,10 @@ let settledSyncing = false;
 function syncSettled() {
   const t = S.trip;
   if (!t || settledSyncing || S.loading || !isAdmin() || !S.meta || S.meta.cache) return;
-  const v = !!settledNow();
-  if (!!t.settled === v) return;
+  const v = !!settledNow(), st = curStage();
+  if (!!t.settled === v && t.stage === st) return;
   settledSyncing = true;
-  store.updateTrip(t.id, { settled: v }).catch(() => {}).finally(() => { settledSyncing = false; });
+  store.updateTrip(t.id, { settled: v, stage: st }).catch(() => {}).finally(() => { settledSyncing = false; });
 }
 let touchBusy = false;
 const touchedNow = new Set();
@@ -2204,7 +2222,7 @@ function reportHtml() {
     <div class="rep-head">
       <div><h1>${esc(t.title)} · rozliczenie</h1>
       <p>${esc(countryName(t.country))}${range ? ' · ' + range : ''} · ${totalWeight(t)} os. · kurs 1 ${esc(foreign())} = ${fmtRate(t.rate)} zł</p></div>
-      <span class="rep-status">${t.status === 'closed' ? 'ROZLICZONY' : 'W TRAKCIE'}</span>
+      <span class="rep-status">${S.trip && S.trip.id === t.id ? STAGE_TXT[curStage()].toUpperCase() : t.status === 'closed' ? 'ZAKOŃCZONY' : 'W TRAKCIE'}</span>
     </div>
     <div class="rep-boxes">
       <div><span>Koszt całego wyjazdu</span><b>${fmt(b.total)} zł</b></div>
@@ -2425,7 +2443,7 @@ function viewAdmin() {
       const open = S.admOpen && S.admOpen[t.id];
       return `<section class="card trip-acc ${closed ? 'is-closed' : ''}">
         <div class="ta-head"><button class="grow ta-title" data-act="adm-toggle" data-code="${esc(t.id)}"><b>${esc(t.title || t.id)}</b>
-          <span class="sub">${t.status === 'closed' ? '<i class="acc-tag r-org">ZAKOŃCZONY</i>' : t.settled ? '<i class="acc-tag r-org">ROZLICZONY</i>' : '<i class="acc-tag r-member">W TRAKCIE</i>'} ${esc(t.id)} · organizatorów: ${(t.admins || []).length}${jl ? ' · telefonów: ' + jl.length : ''}</span></button>
+          <span class="sub">${(() => { const st = t.status === 'closed' ? 'closed' : t.settled ? 'settled' : t.stage || 'trip'; return `<i class="acc-tag ${st === 'closed' || st === 'settled' ? 'r-org' : st === 'settle' || st === 'reopened' ? 'warn' : st === 'plan' ? 'plan' : 'r-member'}">${STAGE_TXT[st].toUpperCase()}</i>`; })()} ${esc(t.id)} · organizatorów: ${(t.admins || []).length}${jl ? ' · telefonów: ' + jl.length : ''}</span></button>
           <span class="ta-acts"><button class="btn sm" data-act="adm-open" data-code="${esc(t.id)}">Otwórz</button>${mine.has(t.id) ? '' : `<button class="btn sm" data-act="adm-add" data-code="${esc(t.id)}">+ Moje</button>`}</span></div>
         ${open ? `<div class="ta-body">${jl ? accListHtml(t, jl) : '<p class="muted small">Wczytywanie…</p>'}</div>` : `<button class="ta-more" data-act="adm-toggle" data-code="${esc(t.id)}">Pokaż osoby i uprawnienia ▾</button>`}
       </section>`;

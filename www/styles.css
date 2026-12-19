@@ -1289,3 +1289,7 @@ img.ph { will-change: opacity; }
 .trips-done > summary { font-size: 15px; }
 .acc-dot { flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.22); margin: 0 4px; align-self: center; }
 .acc-dot.on { background: #34c759; box-shadow: 0 0 0 4px rgba(52,199,89,.18); }
+.pill.plan { background: rgba(167,139,250,.16); color: #c4b5fd; border: 1px solid rgba(167,139,250,.45); }
+.tc-pill .pill.plan, .feat-status .pill.plan { color: #D6C8FF; border-color: rgba(196,181,253,.7); }
+.acc-tag.plan { background: rgba(167,139,250,.18); color: #c4b5fd; }
+[data-theme="light"] .pill.plan, [data-theme="light"] .acc-tag.plan { color: #6d28d9; background: rgba(139,92,246,.12); }
