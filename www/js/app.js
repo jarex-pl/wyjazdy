@@ -1193,9 +1193,10 @@ function viewAccess() {
       const grp = j.person && m && m.name !== j.person ? m.name : '';
       const sub = j.old ? 'nieznane urządzenie – pojawi się po otwarciu wyjazdu w nowej wersji' : [j.label ? '„' + j.label + '”' : '', j.device, j.app, agoTxt(j.seen)].filter(Boolean).join(' · ');
       const role = roleOf(t, j.uid);
+      const prev = !me && j.device && j.device === (ls.get('devName2', '') || '') && (j.person || '') === myPerson(t.id);
       return `<div class="acc-row ${role === 'blocked' ? 'is-blocked' : ''}"><div class="acc-head">${m ? avatar(m.id, 'md') : `<span class="acc-ph">${ico.user}</span>`}
-        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub)}</span></span>
-        ${me ? `<i class="acc-tag org">${ROLE_TXT[role].toUpperCase()}</i>` : ''}</div>
+        <span class="grow" ${j.old || me ? '' : `data-act="acc-label" data-uid="${esc(j.uid)}" role="button"`}><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${me ? '<i class="acc-tag me">TY</i>' : ''}${prev ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA TEGO TELEFONU</i>' : ''}<span class="sub">${esc(sub)}</span></span>
+        ${me ? roleTag(role) : ''}</div>
         ${me ? '' : `${roleSeg(t.id, j.uid, role)}<button class="acc-del" data-act="acc-remove" data-uid="${esc(j.uid)}">Usuń z listy</button>`}</div>`;
     };
     const inactive = (j) => j.uid !== S.uid && (j.old || !j.seen || Date.now() - j.seen > 30 * 86400000);
@@ -2352,6 +2353,44 @@ function loadAllPeople(force) {
       S.allPeople = Object.values(map).sort((a, b) => (b.seen || 0) - (a.seen || 0)); S.allPeopleAt = Date.now();
     }).finally(() => { peopleLoading = false; scheduleRender(); });
 }
+const roleTag = (r, extra) => `<i class="acc-tag r-${r}">${ROLE_TXT[r].toUpperCase()}${extra || ''}</i>`;
+function peopleHtml(ppl) {
+  if (!ppl) return '<section class="card"><p class="muted">Wczytywanie…</p></section>';
+  if (!ppl.length) return '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>';
+  const order = [...S.allTrips].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).map((t) => t.id);
+  const mineDev = (ppl.find((p) => p.uid === S.uid) || {}).device || ls.get('devName2', '');
+  const ina = (p) => p.uid !== S.uid && (!p.seen || Date.now() - p.seen > 30 * 86400000);
+  const nameOf = (p) => p.person || p.mname || p.name || '';
+  // poprzednia instalacja: ta sama osoba i ten sam telefon co nowszy wpis
+  const newer = {};
+  ppl.forEach((p) => { const k = nameOf(p) + '|' + (p.device || ''); if (p.device && (!newer[k] || (p.seen || 0) > (newer[k].seen || 0) || p.uid === S.uid)) newer[k] = p; });
+  const isOld = (p) => { const k = nameOf(p) + '|' + (p.device || ''); return p.device && newer[k] && newer[k].uid !== p.uid; };
+  const dev = (p) => {
+    const me = p.uid === S.uid, old = isOld(p);
+    const title = p.label || p.device || 'Nieznane urządzenie';
+    const sub = [p.label ? p.device : '', p.app, me ? 'ten telefon' : agoTxt(p.seen)].filter(Boolean).join(' · ');
+    const trips = [...p.trips].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    return `<div class="dev-card ${old ? 'is-old' : ''}">
+      <div class="dev-head"><span class="dev-ic">${ico.cam ? '📱' : ''}</span><span class="grow"><b>${esc(title)}</b>${me ? '<i class="acc-tag me">TY</i>' : ''}${old ? '<i class="acc-tag warn">POPRZEDNIA INSTALACJA</i>' : ''}<span class="sub">${esc(sub || 'urządzenie sprzed aktualizacji')}</span></span></div>
+      ${old ? `<p class="muted small dev-note">Ten sam telefon ma nowszy wpis${p.device === mineDev ? ' (to Twój obecny telefon)' : ''} – ten możesz usunąć.</p>` : ''}
+      ${trips.map((code) => { const t = S.allTrips.find((x) => x.id === code); if (!t) return ''; const r = roleOf(t, p.uid);
+        return `<div class="ppl-trip"><span>${esc(t.title || code)}</span>${me ? roleTag(r, r !== 'org' && isMasterOn() ? ' · ADMIN APLIKACJI' : '') : roleSeg(code, p.uid, r)}</div>`; }).join('')}
+      ${me ? '' : `<button class="acc-del" data-act="adm-remove" data-uid="${esc(p.uid)}">Usuń ten telefon z list</button>`}
+    </div>`;
+  };
+  const group = (list) => {
+    const g = {};
+    list.forEach((p) => { const k = nameOf(p) || '—'; (g[k] = g[k] || []).push(p); });
+    return Object.entries(g).sort(([a, la], [b, lb]) => (lb.some((p) => p.uid === S.uid) - la.some((p) => p.uid === S.uid)) || a.localeCompare(b, 'pl'))
+      .map(([name, ps]) => {
+        ps.sort((a, b) => ((b.uid === S.uid) - (a.uid === S.uid)) || (isOld(a) - isOld(b)) || ((b.seen || 0) - (a.seen || 0)));
+        const pair = ps.map((p) => p.mname).find((x) => x && x !== name);
+        return `<section class="card ppl-group"><div class="ppl-gh"><span class="acc-ph">${ico.user}</span><span class="grow"><b>${esc(name === '—' ? 'Nie wybrano osoby' : name)}</b><span class="sub">${pair ? esc(pair) + ' · ' : ''}${ps.length === 1 ? '1 telefon' : ps.length + (ps.length < 5 ? ' telefony' : ' telefonów')}</span></span></div>${ps.map(dev).join('')}</section>`;
+      }).join('');
+  };
+  const act = ppl.filter((p) => !ina(p)), old = ppl.filter(ina);
+  return group(act) + (old.length ? `<details class="acc-inactive"><summary>Nieaktywne (${old.length}) – nieużywane ponad 30 dni lub nieznane</summary>${group(old)}</details>` : '');
+}
 function viewAdmin() {
   if (!isMasterOn()) return `<main class="page nav-pad"><header class="topbar left"><h1>Administracja</h1></header><section class="card"><p>Zaloguj się jako administrator w Ustawieniach.</p></section></main>${navbar('admin')}`;
   loadAllTrips();
@@ -2374,20 +2413,7 @@ function viewAdmin() {
       </div>`).join('') : '<p class="muted small" style="padding:12px">Brak wyjazdów.</p>'}</div>`;
   } else if (tab === 'people') {
     loadAllPeople();
-    const ppl = S.allPeople;
-    body = `<p class="muted small adm-intro">Każdy telefon lub przeglądarka, które otworzyły jakiś wyjazd. Przy każdym wyjeździe ustawiasz uprawnienia.</p>${ROLE_LEGEND}
-    ${!ppl ? '<section class="card"><p class="muted">Wczytywanie…</p></section>' : ppl.length ? (() => { const card = (p) => {
-      const who = p.person || p.mname || p.name || (p.device ? 'Nie wybrano osoby' : 'Organizator (nieznane urządzenie)');
-      const grp = p.person && p.mname && p.mname !== p.person ? p.mname : '';
-      const sub = [p.label ? '„' + p.label + '”' : '', p.device, p.app, agoTxt(p.seen)].filter(Boolean).join(' · ');
-      return `<section class="card ppl-card"><div class="acc-head"><span class="acc-ph">${ico.user}</span><span class="grow"><b>${esc(who)}</b>${grp ? `<span class="acc-grp">${esc(grp)}</span>` : ''}${p.uid === S.uid ? '<i class="acc-tag me">TY</i>' : ''}<span class="sub">${esc(sub || 'urządzenie sprzed aktualizacji')}</span></span></div>
-        ${p.trips.map((code) => { const t = S.allTrips.find((x) => x.id === code); if (!t) return ''; return `<div class="ppl-trip"><span>${esc(t.title || code)}</span>${p.uid === S.uid ? `<i class="acc-tag org">${ROLE_TXT[roleOf(t, p.uid)].toUpperCase()}</i>` : roleSeg(code, p.uid, roleOf(t, p.uid))}</div>`; }).join('')}
-        ${p.uid === S.uid ? '' : `<button class="acc-del" data-act="adm-remove" data-uid="${esc(p.uid)}">Usuń z list we wszystkich wyjazdach</button>`}</section>`;
-    };
-      const ina = (p) => p.uid !== S.uid && (!p.seen || Date.now() - p.seen > 30 * 86400000);
-      const a = ppl.filter((p) => !ina(p)), b = ppl.filter(ina);
-      return a.map(card).join('') + (b.length ? `<details class="acc-inactive"><summary>Nieaktywne (${b.length}) – nieużywane ponad 30 dni lub nieznane</summary>${b.map(card).join('')}</details>` : ''); })()
-    : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>'}`;
+    body = `<p class="muted small adm-intro">Osoby i ich telefony. Pod każdym telefonem są wyjazdy, które otworzył, i jego rola w każdym z nich.</p>${ROLE_LEGEND}${peopleHtml(S.allPeople)}`;
   } else {
     body = `<p class="muted small adm-intro">Konto administratora aplikacji na tym urządzeniu.</p>
     <div class="list">
