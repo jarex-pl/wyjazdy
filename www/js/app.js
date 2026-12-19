@@ -1168,6 +1168,10 @@ const agoTxt = (ms) => {
   if (dt.toDateString() === now.toDateString()) return 'dziś ' + hhmm(ms);
   return dt.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }) + ' ' + hhmm(ms);
 };
+// zwijane sekcje pamiętają, czy są rozwinięte – inaczej każde odświeżenie ekranu je zamyka
+const detOpen = {};
+document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.tagName === 'DETAILS' && d.dataset.key) detOpen[d.dataset.key] = d.open; }, true);
+const detKey = (k) => `data-key="${esc(k)}"${detOpen[k] ? ' open' : ''}`;
 /** Lista osób/telefonów wyjazdu z rolami – wspólna dla zakładki Dostęp i Administracji. */
 function accListHtml(t, joined, compact) {
   const admins = t.admins || [];
@@ -1196,7 +1200,7 @@ function accListHtml(t, joined, compact) {
   };
   const act = list.filter((j) => !inactive(j)), ina = list.filter(inactive);
   return (act.length ? act.map(row).join('') : '<p class="muted small">Nikt jeszcze nie otworzył wyjazdu w nowej wersji.</p>')
-    + (ina.length ? `<details class="acc-inactive"><summary>Nieaktywne i stare (${ina.length})</summary>${ina.map(row).join('')}</details>` : '');
+    + (ina.length ? `<details class="acc-inactive" ${detKey('ina:' + t.id)}><summary>Nieaktywne i stare (${ina.length})</summary>${ina.map(row).join('')}</details>` : '');
 }
 function viewAccess() {
   const t = S.trip, admin = isAdmin(), real = isRealAdmin();
@@ -2401,7 +2405,7 @@ function peopleHtml(ppl) {
       }).join('');
   };
   const act = ppl.filter((p) => !ina(p)), old = ppl.filter(ina);
-  return group(act) + (old.length ? `<details class="acc-inactive"><summary>Nieaktywne (${old.length}) – nieużywane ponad 30 dni lub nieznane</summary>${group(old)}</details>` : '');
+  return group(act) + (old.length ? `<details class="acc-inactive" ${detKey('ppl-ina')}><summary>Nieaktywne (${old.length}) – nieużywane ponad 30 dni lub nieznane</summary>${group(old)}</details>` : '');
 }
 function viewAdmin() {
   if (!isMasterOn()) return `<main class="page nav-pad"><header class="topbar left"><h1>Administracja</h1></header><section class="card"><p>Zaloguj się jako administrator w Ustawieniach.</p></section></main>${navbar('admin')}`;
@@ -2432,7 +2436,7 @@ function viewAdmin() {
     body = `<p class="muted small adm-intro">Każdy wyjazd z listą osób i ich rolami. Rozliczone są zwinięte na dole.</p>
     ${missing ? `<button class="btn primary" data-act="adm-addall">Dodaj ${missing === 1 ? 'brakujący wyjazd' : 'brakujące wyjazdy (' + missing + ')'} do „Moje wyjazdy”</button>` : ''}
     ${act.length ? act.map(card).join('') : '<p class="muted small">Brak wyjazdów w trakcie.</p>'}
-    ${done.length ? `<details class="acc-inactive trips-done"><summary>Rozliczone (${done.length})</summary>${done.map(card).join('')}</details>` : ''}`;
+    ${done.length ? `<details class="acc-inactive trips-done" ${detKey('adm-done')}><summary>Rozliczone (${done.length})</summary>${done.map(card).join('')}</details>` : ''}`;
   } else if (tab === 'people') {
     loadAllPeople();
     body = `<p class="muted small adm-intro">Osoby i ich telefony. Pod każdym telefonem są wyjazdy, które otworzył, i jego rola w każdym z nich.</p>${ROLE_LEGEND}${peopleHtml(S.allPeople)}`;
