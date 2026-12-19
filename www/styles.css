@@ -1184,3 +1184,5 @@ img.ph { will-change: opacity; }
 .org-card > .btn.outline { width: 100%; margin-top: 10px; white-space: normal; }
 .req-btns .btn[href^="tel:"] { background: var(--card2, rgba(255,255,255,.08)); color: var(--text); }
 .req-btns .btn { min-width: 0; padding: 0 8px; white-space: nowrap; }
+.sos-banner { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.sos-row .input { letter-spacing: .06em; }

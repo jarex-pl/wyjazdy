@@ -116,7 +116,9 @@ const S = {
   unsub: [], watching: null, filter: 'all', settleMode: 'split', repTab: 0, newTrip: null, adminKey: null, online: navigator.onLine,
   add: null, picker: null, showAdminKey: false, joinOpen: false
 };
-const isAdmin = () => !!(S.trip && (S.trip.admins || []).includes(S.uid));
+const sosUntil = (c) => { const v = Number(ls.get('sos:' + c, 0)) || 0; return v > Date.now() ? v : 0; };
+const isAdmin = () => !!(S.trip && ((S.trip.admins || []).includes(S.uid) || sosUntil(S.trip.id)));
+const isRealAdmin = () => !!(S.trip && (S.trip.admins || []).includes(S.uid));
 const isOpen = () => !!(S.trip && S.trip.status !== 'closed');
 const meId = () => (S.trip ? ls.get('me:' + S.trip.id, null) : null);
 const member = (id) => (S.trip?.members || []).find((m) => m.id === id);
@@ -1243,6 +1245,7 @@ function viewEdit() {
       <button class="btn primary" data-act="save-settings">Zapisz ustawienia</button>
     </section>
     <section class="card org-card">
+      ${!isRealAdmin() && sosUntil(t.id) ? `<div class="banner warn sos-banner">⏱ Uprawnienia awaryjne do <b>${new Date(sosUntil(t.id)).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</b><button class="btn primary" data-act="sos-permanent">Zostań organizatorem na stałe</button></div>` : ''}
       <b>🔑 Kod organizatora</b>
       <p class="muted small"><b style="color:var(--warn)">Zapisz go</b> – po odinstalowaniu aplikacji albo na nowym telefonie tylko ten kod przywróci uprawnienia organizatora. Daj go też drugiej parze, żeby wyjazdem mogła zarządzać więcej niż jedna osoba.</p>
       <div class="code-big center">${esc(S.adminKey || '…')}</div>
@@ -2112,7 +2115,6 @@ async function makePdf(share) {
 }
 
 // ============================================================ akcje
-const SUPPORT_TEL = '48510035576', SUPPORT_SHOW = '510 035 576';
 // rozpoznaje kod wyjazdu i kod organizatora w linku albo w całej wklejonej wiadomości
 function parseCodes(raw) {
   const s = String(raw || '').toUpperCase();
@@ -2125,20 +2127,15 @@ async function accessHelp() {
   const askText = t
     ? `Cześć! Potrzebuję uprawnień organizatora wyjazdu „${t.title}” (kod ${t.id}) w aplikacji Wyjazdy. Wyślij mi proszę kod organizatora: wyjazd → ⋯ Ustawienia → „Kod organizatora” → „Wyślij drugiej parze”.`
     : `Cześć! Przeinstalowałem aplikację Wyjazdy i nie widzę naszego wyjazdu. Wyślij mi proszę link zaproszenia albo kod wyjazdu (WYJ-…): wyjazd → ⋯ Ustawienia → Udostępnij. Jeśli jesteś organizatorem, wyślij też kod organizatora („Wyślij drugiej parze”).`;
-  const sosText = t
-    ? `Pomoc – aplikacja Wyjazdy. Nie mam uprawnień organizatora wyjazdu „${t.title}”, kod wyjazdu: ${t.id}. Proszę o kod organizatora.`
-    : `Pomoc – aplikacja Wyjazdy. Przeinstalowałem aplikację i straciłem dostęp do wyjazdu. Nazwa wyjazdu: …`;
-  const a = encodeURIComponent(askText), b = encodeURIComponent(sosText);
+  const a = encodeURIComponent(askText);
   const how = await ask({ tone: 'ok', icon: 'info', title: t ? 'Odzyskaj uprawnienia' : 'Odzyskaj wyjazd', ok: 'Kopiuj prośbę', cancel: 'Zamknij',
     html: `<p class="muted small" style="margin:0 0 8px">${t ? 'Organizatorem jest ktoś, kto ma kod organizatora (zwykle osoba, która utworzyła wyjazd). Poproś go o kod – po wpisaniu albo wklejeniu wiadomości dostaniesz uprawnienia.' : 'Dane wyjazdów są na serwerze – nic nie przepadło. Wystarczy link zaproszenia albo kod WYJ-… od dowolnego uczestnika („Mam kod wyjazdu” – można wkleić całą wiadomość).'}</p>
       <div class="label" style="margin:6px 0">1. Poproś uczestnika wyjazdu</div>
       <div class="req-prev">${esc(askText)}</div>
       <div class="req-btns"><a class="btn req-wa" href="https://wa.me/?text=${a}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
       <a class="btn req-sms" href="sms:?body=${a}" data-dlg="0">SMS</a></div>
-      <div class="label" style="margin:14px 0 6px">2. Awaryjnie: Jarek · ${SUPPORT_SHOW}</div>
-      <div class="req-btns"><a class="btn req-wa" href="https://wa.me/${SUPPORT_TEL}?text=${b}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
-      <a class="btn req-sms" href="sms:+${SUPPORT_TEL}?body=${b}" data-dlg="0">SMS</a>
-      <a class="btn" href="tel:+${SUPPORT_TEL}" data-dlg="0">Zadzwoń</a></div>` });
+      ${t ? `<div class="label" style="margin:14px 0 6px">2. Awaryjnie</div>
+      <div class="row sos-row"><input id="sos-tel" class="input" type="tel" inputmode="numeric" placeholder="Tel." autocomplete="off"><button class="btn primary" style="flex:none" data-act="sos-claim">Odblokuj</button></div>` : ''}` });
   if (how) copyText(askText, 'Skopiowano – wklej w dowolnym komunikatorze');
 }
 async function joinCode(raw) {
@@ -2417,6 +2414,38 @@ const actions = {
   },
   'show-admin-key': async () => { try { S.adminKey = await store.getAdminKey(S.trip.id); S.showAdminKey = true; render(); } catch (e) { fail(e); } },
   'access-help': () => accessHelp(),
+  'sos-claim': async () => {
+    const el = $('#sos-tel'), code = S.trip && S.trip.id;
+    if (!el || !code) return;
+    const lock = Number(ls.get('sosLock', 0)) || 0;
+    if (lock > Date.now()) { toast('Za dużo prób – spróbuj za kilka minut'); return; }
+    const tel = el.value.replace(/\D/g, '').slice(-9);
+    if (tel.length !== 9) { toast('Wpisz 9 cyfr'); return; }
+    const ok = await store.sosClaim(code, tel).catch(() => false);
+    if (!ok) {
+      const n = (Number(ls.get('sosFail', 0)) || 0) + 1;
+      ls.set('sosFail', n); if (n >= 3) { ls.set('sosLock', Date.now() + 10 * 60000); ls.set('sosFail', 0); }
+      el.value = ''; toast('Nieprawidłowy numer'); return;
+    }
+    ls.set('sosFail', 0);
+    ls.set('sos:' + code, Date.now() + 59 * 60000);
+    $('#dlg-root .dlg-cancel')?.click();
+    let key = null; try { key = await store.getAdminKey(code); } catch (e) {}
+    if (key) { S.adminKey = key; ls.set('orgKey:' + code, key); }
+    render();
+    const until = new Date(sosUntil(code)).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    const perm = await ask({ tone: 'ok', icon: 'info', title: 'Uprawnienia awaryjne', ok: 'Zostań na stałe', cancel: 'Tylko na 1 godz.',
+      html: `<p>Do <b>${until}</b> możesz zmieniać ustawienia, osoby i rozliczenie.</p>${key ? `<div class="code-big center">${esc(key)}</div><div class="row" style="margin-bottom:6px"><button class="btn" data-act="copy-admin-key">📋 Kopiuj kod organizatora</button></div><p class="muted small">Zapisz ten kod albo wybierz „Zostań na stałe”.</p>` : ''}` });
+    if (perm) actions['sos-permanent']();
+  },
+  'sos-permanent': async () => {
+    const code = S.trip && S.trip.id;
+    if (!code) return;
+    let key = S.adminKey; try { key = key || await store.getAdminKey(code); } catch (e) {}
+    const ok = key && await store.claimAdmin(code, key, S.trip).catch(() => false);
+    if (ok) { ls.set('orgKey:' + code, key); ls.set('sos:' + code, 0); toast('Jesteś organizatorem na stałe 🔑'); }
+    else toast('Nie udało się – spróbuj ponownie');
+  },
   'claim-admin': async () => {
     const raw = $('#admin-key').value, key = parseCodes(raw).org || raw.trim();
     if (!key.trim()) return;
