@@ -124,13 +124,6 @@ class FirebaseStore {
     const snap = await this.fb.getDocs(this.fb.collection(this.db, 'trips'));
     return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
   }
-  // Awaryjne uprawnienia na 1 godz. – numer porównują reguły Firestore z config/master (nie ma go w kodzie aplikacji).
-  async sosClaim(code, tel) {
-    const { fb } = this;
-    try { await fb.setDoc(fb.doc(this.db, 'trips', code, 'sosClaims', this.uid), { tel, at: fb.serverTimestamp() }); return true; }
-    catch (e) { return false; }
-  }
-
   async deleteTrip(code) {
     const { fb } = this;
     const snap = await fb.getDocs(this.expCol(code));
@@ -213,7 +206,6 @@ class LocalStore {
   }
   async masterClaim(tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
   async listAllTrips() { return Object.keys(localStorage).filter((k) => k.startsWith('demo:trip:')).map((k) => ({ ...JSON.parse(localStorage.getItem(k)), id: k.slice(10) })); }
-  async sosClaim(code, tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
   async deleteTrip(code) {
     localStorage.removeItem('demo:trip:' + code);
     localStorage.removeItem('demo:exp:' + code);

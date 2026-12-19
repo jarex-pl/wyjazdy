@@ -1188,3 +1188,20 @@ img.ph { will-change: opacity; }
 .sos-row .input { letter-spacing: .06em; }
 .all-trips { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .all-trips .setrow { border-radius: 12px; background: rgba(255,255,255,.04); }
+/* Osoby i dostęp */
+.org-me { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.org-me > svg { width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: rgba(52,199,89,.16); color: #34c759; flex: none; }
+.ready { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+.rd-step { display: flex; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); }
+.rd-step > i { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent, #3b82f6); color: #fff; font-style: normal; font-weight: 800; display: grid; place-items: center; }
+.rd-step > div { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rd-step span { font-size: 13px; opacity: .75; }
+.rd-step .code-big { font-size: 22px; letter-spacing: .08em; }
+.rd-step .btn { min-height: 42px; }
+.rec { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.rec .label { margin: 8px 0 0; }
+.rec .req-btns { margin-top: 4px; }
+.org-btns { display: flex; flex-direction: column; gap: 8px; }
+.org-btns .btn { width: 100%; }
+.dlg-btns > .btn:only-child { flex: 1; }
+.rd-step .btn { font-size: 15px; padding: 0 10px; white-space: nowrap; }

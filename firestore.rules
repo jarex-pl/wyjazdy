@@ -11,18 +11,13 @@ service cloud.firestore {
       return signedIn() && (
         request.auth.uid in trip(tripId).admins ||
         exists(/databases/$(database)/documents/trips/$(tripId)/adminClaims/$(request.auth.uid)) ||
-        sosActive(tripId) || isMaster()
+        isMaster()
       );
     }
     // Tryb awaryjny dla całej aplikacji (1 godz.) – po wpisaniu numeru z config/master.
     function isMaster() {
       let p = /databases/$(database)/documents/masterClaims/$(request.auth.uid);
       return signedIn() && exists(p) && get(p).data.at + duration.value(1, 'h') > request.time;
-    }
-    // Awaryjne uprawnienia organizatora na 1 godzinę (po wpisaniu numeru z config/master).
-    function sosActive(tripId) {
-      let p = /databases/$(database)/documents/trips/$(tripId)/sosClaims/$(request.auth.uid);
-      return exists(p) && get(p).data.at + duration.value(1, 'h') > request.time;
     }
     function validExpense() {
       let d = request.resource.data;
@@ -69,13 +64,6 @@ service cloud.firestore {
 
       match /private/{docId} {
         allow read, write: if isAdminOf(tripId);
-      }
-
-      match /sosClaims/{uid} {
-        allow read: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid
-          && request.resource.data.at == request.time
-          && request.resource.data.tel == get(/databases/$(database)/documents/config/master).data.tel;
       }
 
       match /adminClaims/{uid} {
