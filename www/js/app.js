@@ -116,7 +116,7 @@ const S = {
   unsub: [], watching: null, filter: 'all', settleMode: 'split', repTab: 0, newTrip: null, adminKey: null, online: navigator.onLine,
   add: null, picker: null, showAdminKey: false, joinOpen: false
 };
-const sosUntil = (c) => { const v = Number(ls.get('sos:' + c, 0)) || 0; return v > Date.now() ? v : 0; };
+const sosUntil = (c) => { const v = Math.max(Number(ls.get('sos:' + c, 0)) || 0, Number(ls.get('master', 0)) || 0); return v > Date.now() ? v : 0; };
 const isAdmin = () => !!(S.trip && ((S.trip.admins || []).includes(S.uid) || sosUntil(S.trip.id)));
 const isRealAdmin = () => !!(S.trip && (S.trip.admins || []).includes(S.uid));
 const isOpen = () => !!(S.trip && S.trip.status !== 'closed');
@@ -1122,6 +1122,7 @@ function viewSettings() {
     <div class="list">
       <div class="setrow"><span class="si">${ico.info}</span><span class="grow">Wersja</span><span class="v">1.${APP_BUILD} · ${store.mode === 'demo' ? 'demo' : 'Firebase'}</span></div>
       ${isNative ? `<button class="setrow" data-act="check-update"><span class="si">${svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>', 20)}</span><span class="grow">Sprawdź aktualizację<span class="sub">${S.update ? `Dostępna wersja ${esc(S.update)} – pobierz APK` : S.apkHint ? `Aktualna ✓ · opcjonalnie nowsze widżety (APK ${esc(S.apkHint.tag)})` : S.updateReady ? (S.updateReady.ask ? `Wersja ${esc(S.updateReady.v)} gotowa – stuknij, aby zainstalować` : `Wersja ${esc(S.updateReady.v)} pobrana – włączy się sama`) : 'Nowe wersje instalują się same, bez ponownej instalacji'}</span></span>${ico.chev}</button>` : ''}
+      ${sosUntil('') ? `<button class="setrow" data-act="master-trips"><span class="si">${ico.users}</span><span class="grow">Wszystkie wyjazdy (tryb awaryjny)<span class="sub">Aktywny do ${new Date(sosUntil('')).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span></span>${ico.chev}</button>` : ''}
       <button class="setrow" data-act="access-help"><span class="si">${ico.info}</span><span class="grow">Pomoc: brak dostępu lub organizatora<span class="sub">Poproś uczestnika albo skontaktuj się awaryjnie</span></span>${ico.chev}</button>
       ${isNative ? `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Pobierz najnowszą wersję</span>${ico.chev}</a>` : `<a class="setrow" href="${APK_URL}" target="_blank" rel="noopener"><span class="si">${ico.share}</span><span class="grow">Aplikacja na Androida (APK)</span>${ico.chev}</a>`}
     </div>
@@ -2134,9 +2135,23 @@ async function accessHelp() {
       <div class="req-prev">${esc(askText)}</div>
       <div class="req-btns"><a class="btn req-wa" href="https://wa.me/?text=${a}" target="_blank" rel="noopener" data-dlg="0">WhatsApp</a>
       <a class="btn req-sms" href="sms:?body=${a}" data-dlg="0">SMS</a></div>
-      ${t ? `<div class="label" style="margin:14px 0 6px">2. Awaryjnie</div>
-      <div class="row sos-row"><input id="sos-tel" class="input" type="tel" inputmode="numeric" placeholder="Tel." autocomplete="off"><button class="btn primary" style="flex:none" data-act="sos-claim">Odblokuj</button></div>` : ''}` });
+      <div class="label" style="margin:14px 0 6px">2. Awaryjnie</div>
+      <div class="row sos-row"><input id="sos-tel" class="input" type="tel" inputmode="numeric" placeholder="Tel." autocomplete="off"><button class="btn primary" style="flex:none" data-act="sos-claim">Odblokuj</button></div>` });
   if (how) copyText(askText, 'Skopiowano – wklej w dowolnym komunikatorze');
+}
+// tryb awaryjny: lista wszystkich wyjazdów na serwerze (1 godz. po wpisaniu numeru)
+async function allTripsDialog() {
+  if (!sosUntil('')) { toast('Najpierw odblokuj tryb awaryjny'); return; }
+  let list = [];
+  try { list = await store.listAllTrips(); } catch (e) { fail(e); return; }
+  S.allTrips = list;
+  const mine = new Set(ls.get('history', []).map((x) => x.code));
+  list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const until = new Date(sosUntil('')).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  await ask({ tone: 'ok', icon: 'info', title: 'Wszystkie wyjazdy', ok: 'Dodaj wszystkie do listy', cancel: 'Zamknij',
+    html: `<p class="muted small" style="margin:0 0 8px">Tryb awaryjny do <b>${until}</b> – jesteś organizatorem każdego wyjazdu. Stuknij wyjazd, żeby go otworzyć.</p>
+      <div class="all-trips">${list.length ? list.map((t) => `<button class="setrow" data-act="master-open" data-code="${esc(t.id)}"><span class="grow"><b>${esc(t.title || t.id)}</b><span class="sub">${esc(t.id)} · ${(t.members || []).map((m) => esc(m.name || '')).join(', ')}${mine.has(t.id) ? ' · na liście ✓' : ''}</span></span>${ico.chev}</button>`).join('') : '<div class="empty">Brak wyjazdów</div>'}</div>` })
+    .then((ok) => { if (ok) actions['master-addall'](); });
 }
 async function joinCode(raw) {
   const pc = parseCodes(raw);
@@ -2415,21 +2430,22 @@ const actions = {
   'show-admin-key': async () => { try { S.adminKey = await store.getAdminKey(S.trip.id); S.showAdminKey = true; render(); } catch (e) { fail(e); } },
   'access-help': () => accessHelp(),
   'sos-claim': async () => {
-    const el = $('#sos-tel'), code = S.trip && S.trip.id;
-    if (!el || !code) return;
+    const el = $('#sos-tel'), code = S.trip && S.route.code ? S.trip.id : null;
+    if (!el) return;
     const lock = Number(ls.get('sosLock', 0)) || 0;
     if (lock > Date.now()) { toast('Za dużo prób – spróbuj za kilka minut'); return; }
     const tel = el.value.replace(/\D/g, '').slice(-9);
     if (tel.length !== 9) { toast('Wpisz 9 cyfr'); return; }
-    const ok = await store.sosClaim(code, tel).catch(() => false);
+    const ok = await store.masterClaim(tel).catch(() => false);
     if (!ok) {
       const n = (Number(ls.get('sosFail', 0)) || 0) + 1;
       ls.set('sosFail', n); if (n >= 3) { ls.set('sosLock', Date.now() + 10 * 60000); ls.set('sosFail', 0); }
       el.value = ''; toast('Nieprawidłowy numer'); return;
     }
     ls.set('sosFail', 0);
-    ls.set('sos:' + code, Date.now() + 59 * 60000);
+    ls.set('master', Date.now() + 59 * 60000);
     $('#dlg-root .dlg-cancel')?.click();
+    if (!code) { allTripsDialog(); return; }
     let key = null; try { key = await store.getAdminKey(code); } catch (e) {}
     if (key) { S.adminKey = key; ls.set('orgKey:' + code, key); }
     render();
@@ -2437,6 +2453,13 @@ const actions = {
     const perm = await ask({ tone: 'ok', icon: 'info', title: 'Uprawnienia awaryjne', ok: 'Zostań na stałe', cancel: 'Tylko na 1 godz.',
       html: `<p>Do <b>${until}</b> możesz zmieniać ustawienia, osoby i rozliczenie.</p>${key ? `<div class="code-big center">${esc(key)}</div><div class="row" style="margin-bottom:6px"><button class="btn" data-act="copy-admin-key">📋 Kopiuj kod organizatora</button></div><p class="muted small">Zapisz ten kod albo wybierz „Zostań na stałe”.</p>` : ''}` });
     if (perm) actions['sos-permanent']();
+  },
+  'master-trips': () => allTripsDialog(),
+  'master-open': (el) => { $('#dlg-root .dlg-cancel')?.click(); go('#/t/' + el.dataset.code); },
+  'master-addall': () => {
+    const h = ls.get('history', []);
+    (S.allTrips || []).forEach((t) => { if (!h.find((x) => x.code === t.id)) h.push({ code: t.id, title: t.title, country: t.country, status: t.status || 'open', cover: (t.cover || {}).type === 'photo' ? { type: 'photo' } : (t.cover || {}), currency: t.currency || 'EUR', people: totalWeight(t), label: peopleLabel(t) }); });
+    ls.set('history', h); $('#dlg-root .dlg-cancel')?.click(); go('#/'); render(); toast('Dodano wyjazdy do listy');
   },
   'sos-permanent': async () => {
     const code = S.trip && S.trip.id;

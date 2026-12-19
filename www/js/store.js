@@ -114,6 +114,16 @@ class FirebaseStore {
     return true;
   }
 
+  // Tryb awaryjny dla całej aplikacji (1 godz.): organizator każdego wyjazdu + lista wszystkich wyjazdów.
+  async masterClaim(tel) {
+    const { fb } = this;
+    try { await fb.setDoc(fb.doc(this.db, 'masterClaims', this.uid), { tel, at: fb.serverTimestamp() }); return true; }
+    catch (e) { return false; }
+  }
+  async listAllTrips() {
+    const snap = await this.fb.getDocs(this.fb.collection(this.db, 'trips'));
+    return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  }
   // Awaryjne uprawnienia na 1 godz. – numer porównują reguły Firestore z config/master (nie ma go w kodzie aplikacji).
   async sosClaim(code, tel) {
     const { fb } = this;
@@ -201,6 +211,8 @@ class LocalStore {
     this._set('trip:' + code, { ...t, admins: Array.from(new Set([...(t.admins || []), this.uid])) });
     return true;
   }
+  async masterClaim(tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
+  async listAllTrips() { return Object.keys(localStorage).filter((k) => k.startsWith('demo:trip:')).map((k) => ({ ...JSON.parse(localStorage.getItem(k)), id: k.slice(10) })); }
   async sosClaim(code, tel) { return tel === (localStorage.getItem('demo:sosTel') || '123456789'); }
   async deleteTrip(code) {
     localStorage.removeItem('demo:trip:' + code);

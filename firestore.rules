@@ -11,8 +11,13 @@ service cloud.firestore {
       return signedIn() && (
         request.auth.uid in trip(tripId).admins ||
         exists(/databases/$(database)/documents/trips/$(tripId)/adminClaims/$(request.auth.uid)) ||
-        sosActive(tripId)
+        sosActive(tripId) || isMaster()
       );
+    }
+    // Tryb awaryjny dla całej aplikacji (1 godz.) – po wpisaniu numeru z config/master.
+    function isMaster() {
+      let p = /databases/$(database)/documents/masterClaims/$(request.auth.uid);
+      return signedIn() && exists(p) && get(p).data.at + duration.value(1, 'h') > request.time;
     }
     // Awaryjne uprawnienia organizatora na 1 godzinę (po wpisaniu numeru z config/master).
     function sosActive(tripId) {
@@ -33,10 +38,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /masterClaims/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.at == request.time
+        && request.resource.data.tel == get(/databases/$(database)/documents/config/master).data.tel;
+    }
+
     match /trips/{tripId} {
-      // Wyjazd odczyta tylko ktoś, kto zna kod (nie da się wylistować wszystkich).
+      // Wyjazd odczyta tylko ktoś, kto zna kod. Listę wszystkich widzi tylko tryb awaryjny.
       allow get: if signedIn();
-      allow list: if false;
+      allow list: if isMaster();
       allow create: if signedIn() && request.resource.data.admins == [request.auth.uid];
       allow update, delete: if isAdminOf(tripId);
 

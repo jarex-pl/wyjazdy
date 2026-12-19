@@ -1186,3 +1186,5 @@ img.ph { will-change: opacity; }
 .req-btns .btn { min-width: 0; padding: 0 8px; white-space: nowrap; }
 .sos-banner { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .sos-row .input { letter-spacing: .06em; }
+.all-trips { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.all-trips .setrow { border-radius: 12px; background: rgba(255,255,255,.04); }
