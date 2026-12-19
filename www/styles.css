@@ -1293,3 +1293,7 @@ img.ph { will-change: opacity; }
 .tc-pill .pill.plan, .feat-status .pill.plan { color: #D6C8FF; border-color: rgba(196,181,253,.7); }
 .acc-tag.plan { background: rgba(167,139,250,.18); color: #c4b5fd; }
 [data-theme="light"] .pill.plan, [data-theme="light"] .acc-tag.plan { color: #6d28d9; background: rgba(139,92,246,.12); }
+.crop-bg { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(22px) brightness(.55); }
+.crop-frame img, .crop-frame .crop-grid { z-index: 1; }
+.crop-quick { display: flex; gap: 8px; justify-content: center; }
+.crop-quick .btn { flex: 1; }

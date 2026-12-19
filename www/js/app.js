@@ -2903,6 +2903,8 @@ const actions = {
     catch (e) { fail(e); watch(code); }
   },
   'crop-cancel': () => closeCropper(),
+  'crop-fit': () => { const c = S.crop; if (!c) return; c.zoom = c.minZoom / 0.85; c.x = 0; c.y = 0; drawCrop(); const z = $('#crop-zoom'); if (z) z.value = c.zoom; },
+  'crop-fill': () => { const c = S.crop; if (!c) return; c.zoom = 1; c.x = 0; c.y = 0; drawCrop(); const z = $('#crop-zoom'); if (z) z.value = 1; },
   'crop-save': async (el) => {
     if (!S.crop || !S.trip) return;
     const t = S.trip, data = cropResult();
@@ -3002,11 +3004,12 @@ function openCropper(file) {
     $('#picker-root').innerHTML = `<div class="overlay" data-act="crop-cancel"></div>
     <div class="picker cropper" role="dialog" aria-modal="true" aria-label="Kadrowanie zdjęcia"><div class="grip"></div>
       <h3>Wykadruj zdjęcie</h3>
-      <div class="crop-frame" id="crop-frame"><img id="crop-img" src="${url}" alt="" draggable="false"><div class="crop-grid"></div></div>
+      <div class="crop-frame" id="crop-frame"><div class="crop-bg" style="background-image:url('${url}')"></div><img id="crop-img" src="${url}" alt="" draggable="false"><div class="crop-grid"></div></div>
       <div class="crop-zoom">${svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>', 20)}
-        <input id="crop-zoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Powiększenie">
+        <input id="crop-zoom" type="range" min="0.3" max="4" step="0.01" value="1" aria-label="Powiększenie i pomniejszenie">
         ${svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>', 20)}</div>
-      <p class="muted small" style="text-align:center">Przesuń zdjęcie palcem, powiększ suwakiem albo dwoma palcami.</p>
+      <div class="crop-quick"><button class="btn sm" data-act="crop-fit">Całe zdjęcie</button><button class="btn sm" data-act="crop-fill">Wypełnij kadr</button></div>
+      <p class="muted small" style="text-align:center">Przesuń zdjęcie palcem. Suwak albo dwa palce: w lewo pomniejsza (wolne miejsce wypełni rozmyte tło), w prawo powiększa.</p>
       ${isAdmin() ? `<button class="btn primary big" data-act="crop-save" data-scope="all">${ico.users} Ustaw dla wszystkich</button>` : ''}
       <button class="btn ${isAdmin() ? '' : 'primary'} big" data-act="crop-save" data-scope="me">Tylko u mnie</button>
       <button class="btn" data-act="crop-cancel">Anuluj</button>
@@ -3020,9 +3023,11 @@ function cropGeom() {
   const c = S.crop, fr = $('#crop-frame');
   const W = fr.clientWidth, H = fr.clientHeight;
   const base = Math.max(W / c.img.naturalWidth, H / c.img.naturalHeight);
+  c.minZoom = Math.min(1, Math.min(W / c.img.naturalWidth, H / c.img.naturalHeight) / base) * 0.85;
+  c.zoom = Math.max(c.minZoom, c.zoom);
   const sc = base * c.zoom;
   const iw = c.img.naturalWidth * sc, ih = c.img.naturalHeight * sc;
-  const mx = Math.max(0, (iw - W) / 2), my = Math.max(0, (ih - H) / 2);
+  const mx = Math.abs(iw - W) / 2, my = Math.abs(ih - H) / 2;
   c.x = Math.min(mx, Math.max(-mx, c.x)); c.y = Math.min(my, Math.max(-my, c.y));
   return { W, H, sc, iw, ih, left: W / 2 + c.x - iw / 2, top: H / 2 + c.y - ih / 2 };
 }
@@ -3038,6 +3043,7 @@ function setupCropper() {
   if (!fr || !S.crop) return;
   const c = S.crop;
   drawCrop();
+  zoom.min = String(Math.round(c.minZoom * 100) / 100);
   zoom.addEventListener('input', () => { c.zoom = Number(zoom.value); drawCrop(); });
   fr.addEventListener('pointerdown', (e) => { fr.setPointerCapture(e.pointerId); c.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); c.pinch = null; });
   fr.addEventListener('pointermove', (e) => {
@@ -3049,7 +3055,7 @@ function setupCropper() {
     if (c.ptrs.size === 2) {
       const [a, b] = [...c.ptrs.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (c.pinch) { c.zoom = Math.min(4, Math.max(1, c.zoom * d / c.pinch)); zoom.value = c.zoom; }
+      if (c.pinch) { c.zoom = Math.min(4, Math.max(c.minZoom || 0.3, c.zoom * d / c.pinch)); zoom.value = c.zoom; }
       c.pinch = d;
     }
     drawCrop();
@@ -3064,7 +3070,15 @@ function cropResult() {
   cv.width = CROP_W; cv.height = CROP_H;
   const ctx = cv.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(c.img, -g.left / g.sc, -g.top / g.sc, g.W / g.sc, g.H / g.sc, 0, 0, CROP_W, CROP_H);
+  const k = CROP_W / g.W;
+  if (g.left > 0.5 || g.top > 0.5 || g.left + g.iw < g.W - 0.5 || g.top + g.ih < g.H - 0.5) {
+    // pomniejszone zdjęcie: tło z tego samego zdjęcia, rozmyte i przyciemnione
+    const bs = Math.max(CROP_W / c.img.naturalWidth, CROP_H / c.img.naturalHeight) * 1.15;
+    ctx.filter = 'blur(28px) brightness(0.55)';
+    ctx.drawImage(c.img, (CROP_W - c.img.naturalWidth * bs) / 2, (CROP_H - c.img.naturalHeight * bs) / 2, c.img.naturalWidth * bs, c.img.naturalHeight * bs);
+    ctx.filter = 'none';
+  }
+  ctx.drawImage(c.img, g.left * k, g.top * k, g.iw * k, g.ih * k);
   let q = 0.82, data = cv.toDataURL('image/jpeg', q);
   while (data.length > 600000 && q > 0.4) { q -= 0.08; data = cv.toDataURL('image/jpeg', q); }
   return data;
